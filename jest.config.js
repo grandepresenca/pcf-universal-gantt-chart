@@ -38,6 +38,9 @@ module.exports = {
     "./UniversalGanttChartComponent/print-delivery.ts": {
       branches: 100, functions: 100, lines: 100, statements: 100,
     },
+    "./UniversalGanttChartComponent/row-styles.ts": {
+      branches: 100, functions: 100, lines: 100, statements: 100,
+    },
     "./UniversalGanttChartComponent/wbs.ts": {
       branches: 100, functions: 100, lines: 100, statements: 100,
     },

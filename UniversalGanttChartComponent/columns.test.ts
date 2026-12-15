@@ -16,6 +16,7 @@ import {
   extraColumnsCacheKey,
   extraColumnsGanttKey,
   isRightAlignedKind,
+  layoutColumns,
   parseExtraColumnsConfig,
   readCellTexts,
   resolveExtraColumns,
@@ -470,5 +471,56 @@ describe("buildCellTextMap", () => {
 
   test("no ids gives an empty map", () => {
     expect(buildCellTextMap([], lookup, defs).cells.size).toBe(0);
+  });
+});
+
+describe("index — the position of an extra column", () => {
+  const order = (entries: readonly unknown[]): string[] =>
+    layoutColumns(resolve(json(entries)).columns).map((c) => (c.type === "extra" ? c.column.name : c.type));
+
+  test("no extra columns: Title, Start, End", () => {
+    expect(order([])).toEqual(["title", "start", "end"]);
+  });
+
+  test.each([undefined, null, ""])("an empty index (%p) follows the sequence, after End in config order", (index) => {
+    expect(order([{ name: "klein_wbs", index }, { name: "klein_cost", index }])).toEqual([
+      "title", "start", "end", "klein_wbs", "klein_cost",
+    ]);
+  });
+
+  test.each([
+    [1, ["klein_wbs", "title", "start", "end"]],
+    [2, ["title", "klein_wbs", "start", "end"]],
+    [4, ["title", "start", "end", "klein_wbs"]],
+    [99, ["title", "start", "end", "klein_wbs"]],
+  ])("index %p", (index, expected) => {
+    expect(order([{ name: "klein_wbs", index }])).toEqual(expected);
+  });
+
+  test("each index is the FINAL position, whatever the config order, mixed with columns without one", () => {
+    expect(
+      order([{ name: "klein_cost", index: 4 }, { name: "subject" }, { name: "klein_wbs", index: 2 }])
+    ).toEqual(["title", "klein_wbs", "start", "klein_cost", "end", "subject"]);
+  });
+
+  test("a taken index moves to the next position, in config order", () => {
+    expect(
+      order([{ name: "klein_wbs", index: 2 }, { name: "klein_cost", index: 2 }, { name: "subject", index: 3 }])
+    ).toEqual(["title", "klein_wbs", "klein_cost", "subject", "start", "end"]);
+  });
+
+  test("textIndex still points at the column's own cell text", () => {
+    const { columns } = resolve(json([{ name: "klein_cost" }, { name: "klein_wbs", index: 1 }]));
+    const extras = layoutColumns(columns).filter((c) => c.type === "extra");
+    expect(extras).toEqual([
+      { type: "extra", column: columns[1], textIndex: 1 },
+      { type: "extra", column: columns[0], textIndex: 0 },
+    ]);
+  });
+
+  test.each([0, -1, 1.5, "2", true])("an invalid index (%p) skips the entry and says why", (index) => {
+    const r = resolve(json([{ name: "klein_wbs", index }]));
+    expect(r.columns).toEqual([]);
+    expect(describeIssue(r.issues[0])).toContain('"index" must be a whole number, 1 or higher');
   });
 });

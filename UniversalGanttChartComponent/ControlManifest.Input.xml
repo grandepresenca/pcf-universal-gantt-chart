@@ -95,7 +95,13 @@
     <!-- King Ranch fork: JSON config for the extra left-list columns (parsed by columns.ts).
          Empty/absent means no extra columns. -->
     <property name="extraColumns" display-name-key="Extra Columns"
-      description-key="Optional JSON array of extra list columns, e.g. [{&quot;name&quot;:&quot;klein_wbs&quot;,&quot;label&quot;:&quot;WBS&quot;,&quot;width&quot;:120}]"
+      description-key="Optional JSON array of extra list columns, e.g. [{&quot;name&quot;:&quot;klein_wbs&quot;,&quot;label&quot;:&quot;WBS&quot;,&quot;width&quot;:120,&quot;index&quot;:2}]. index is the position in the list, 1 is the first column; without it the column goes after End"
+      of-type="Multiple" usage="input" required="false" />
+
+    <!-- King Ranch fork: JSON rules that highlight list rows (parsed by row-styles.ts).
+         Empty/absent means no highlights. The first matching rule wins. -->
+    <property name="rowStyles" display-name-key="Row Styles"
+      description-key="Optional JSON array of highlight rules, e.g. [{&quot;column&quot;:&quot;statuscode&quot;,&quot;equals&quot;:&quot;Approved&quot;,&quot;bold&quot;:true,&quot;background&quot;:&quot;#FFF4CE&quot;}]. Use like with % instead of equals to match part of the text"
       of-type="Multiple" usage="input" required="false" />
 
     <resources>

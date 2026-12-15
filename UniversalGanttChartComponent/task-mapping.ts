@@ -5,6 +5,7 @@
 
 import { Task } from "gantt-task-react";
 import type { PrintRow } from "./print-report";
+import type { RowStyle } from "./row-styles";
 import {
   HierNode,
   HierarchyRow,
@@ -56,10 +57,12 @@ export function visibleTasks(
  * The print report's rows: EVERY row of the tree, in tree order, expanded —
  * deliberately not filtered by the on-screen collapse state, so the report is
  * complete. Dates are formatted by the caller (same format as the list).
+ * Highlighted rows keep their highlight on paper.
  */
 export function toPrintRows(
   rows: readonly HierarchyRow<TaskNode>[],
-  formatDate: (value: Date) => string
+  formatDate: (value: Date) => string,
+  rowStyles: ReadonlyMap<string, RowStyle>
 ): PrintRow[] {
   return rows.map(({ node, depth, hasChildren }) => {
     const t = node.task;
@@ -74,6 +77,7 @@ export function toPrintRows(
       color: t.styles?.backgroundColor ?? null,
       startText: formatDate(t.start),
       endText: formatDate(t.end),
+      highlight: rowStyles.get(t.id),
     };
   });
 }

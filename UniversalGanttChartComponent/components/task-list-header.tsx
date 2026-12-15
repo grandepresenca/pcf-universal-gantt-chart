@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useGanttDisplayContext } from "./gantt-display-context";
 import { useExtraColumnsContext } from "./extra-columns-context";
+import { ExtraColumnDef } from "../columns";
 
 /** Props gantt-task-react passes to a custom TaskListHeader. */
 export interface TaskListHeaderProps {
@@ -47,30 +48,46 @@ function HeaderCell({
   );
 }
 
-/** Header cells for the configured extra columns, after End. */
-function ExtraHeaderCells({
+/** An extra column's header; a long label truncates instead of widening it. */
+function ExtraHeaderCell({ column }: { column: ExtraColumnDef }): React.ReactElement {
+  const width = `${column.widthPx}px`;
+  return (
+    <div
+      className="Gantt-Table_Header-Item Gantt-Table_Header-Item__Extra"
+      style={{ minWidth: width, maxWidth: width }}
+      title={column.label}
+    >
+      &nbsp;{column.label}
+    </div>
+  );
+}
+
+/** Every header cell in display order, each after its separator. */
+function HeaderCells({
   headerHeight,
+  rowWidth,
 }: {
   headerHeight: number;
+  rowWidth: string;
 }): React.ReactElement {
-  const { columns } = useExtraColumnsContext();
+  const { recordDisplayName, startDisplayName, endDisplayName } = useGanttDisplayContext();
+  const { layout } = useExtraColumnsContext();
+  const labels = { title: recordDisplayName, start: startDisplayName, end: endDisplayName };
   return (
     <>
-      {columns.map((column) => {
-        const width = `${column.widthPx}px`;
-        return (
-          <React.Fragment key={column.name}>
-            <HeaderSeparator headerHeight={headerHeight} marginTopRatio={0.25} />
-            <div
-              className="Gantt-Table_Header-Item Gantt-Table_Header-Item__Extra"
-              style={{ minWidth: width, maxWidth: width }}
-              title={column.label}
-            >
-              &nbsp;{column.label}
-            </div>
-          </React.Fragment>
-        );
-      })}
+      {layout.map((item) => (
+        <React.Fragment key={item.type === "extra" ? item.column.name : `#${item.type}`}>
+          <HeaderSeparator
+            headerHeight={headerHeight}
+            marginTopRatio={item.type === "title" || item.type === "start" ? 0.2 : 0.25}
+          />
+          {item.type === "extra" ? (
+            <ExtraHeaderCell column={item.column} />
+          ) : (
+            <HeaderCell rowWidth={rowWidth} label={labels[item.type]} />
+          )}
+        </React.Fragment>
+      ))}
     </>
   );
 }
@@ -81,8 +98,6 @@ export function TaskListHeader({
   fontSize,
   rowWidth,
 }: TaskListHeaderProps): React.ReactElement {
-  const { recordDisplayName, startDisplayName, endDisplayName } =
-    useGanttDisplayContext();
   return (
     <div
       className="Gantt-Table"
@@ -98,13 +113,7 @@ export function TaskListHeader({
         }}
       >
         <div className="Gantt-Table_Header-Item Gantt-Header_Select__Icon" />
-        <HeaderSeparator headerHeight={headerHeight} marginTopRatio={0.2} />
-        <HeaderCell rowWidth={rowWidth} label={recordDisplayName} />
-        <HeaderSeparator headerHeight={headerHeight} marginTopRatio={0.2} />
-        <HeaderCell rowWidth={rowWidth} label={startDisplayName} />
-        <HeaderSeparator headerHeight={headerHeight} marginTopRatio={0.25} />
-        <HeaderCell rowWidth={rowWidth} label={endDisplayName} />
-        <ExtraHeaderCells headerHeight={headerHeight} />
+        <HeaderCells headerHeight={headerHeight} rowWidth={rowWidth} />
       </div>
     </div>
   );

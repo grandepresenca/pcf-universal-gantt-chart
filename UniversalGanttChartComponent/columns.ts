@@ -34,6 +34,8 @@ export interface ExtraColumnDef {
   readonly label: string;
   readonly widthPx: number;
   readonly kind: ExtraColumnKind;
+  /** Wanted 1-based position in the list (config "index"); absent = in sequence. */
+  readonly slot?: number;
 }
 
 /** One syntactically valid config entry, before validation against the dataset. */
@@ -44,6 +46,8 @@ export interface ExtraColumnEntry {
   readonly name: string;
   readonly label?: string;
   readonly width?: number;
+  /** The config's "index": 1-based position among the list's columns. */
+  readonly slot?: number;
 }
 
 export type ColumnIssue =
@@ -131,21 +135,21 @@ export function classifyDataType(dataType: string): ExtraColumnKind | null {
   return DATA_TYPE_KINDS.get(dataType) ?? null;
 }
 
-type JsonParseResult =
+export type JsonParseResult =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly message: string };
 
-function parseJson(raw: string): JsonParseResult {
+export function parseJson(raw: string): JsonParseResult {
   try {
     const value: unknown = JSON.parse(raw);
     return { ok: true, value };
   } catch (e) {
-    // Not swallowed: becomes an "invalid-json" issue shown to the maker.
+    // Not swallowed: the caller turns it into an issue shown to the maker.
     return { ok: false, message: String(e) };
   }
 }
 
-function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {
+export function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -157,11 +161,20 @@ function isValidWidth(width: unknown): width is number | undefined {
   return width === undefined || (typeof width === "number" && Number.isFinite(width));
 }
 
+/** A missing, null or "" index means "in sequence"; anything else must be 1, 2, 3... */
+function parseSlot(value: unknown): number | undefined | null {
+  if (value === undefined || value === null || value === "") {
+    return undefined;
+  }
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : null;
+}
+
 function parseEntry(item: unknown, index: number): ExtraColumnEntry | ColumnIssue {
   if (!isPlainObject(item)) {
     return invalidEntry(index, 'it must be an object like {"name": "klein_wbs"}');
   }
   const { name, label, width } = item;
+  const slot = parseSlot(item.index);
   if (typeof name !== "string" || name.trim() === "") {
     return invalidEntry(index, '"name" must be a non-empty string');
   }
@@ -171,7 +184,10 @@ function parseEntry(item: unknown, index: number): ExtraColumnEntry | ColumnIssu
   if (!isValidWidth(width)) {
     return invalidEntry(index, '"width" must be a finite number of pixels');
   }
-  return { index, name: name.trim(), label, width };
+  if (slot === null) {
+    return invalidEntry(index, '"index" must be a whole number, 1 or higher (1 is the first column)');
+  }
+  return { index, name: name.trim(), label, width, slot };
 }
 
 /**
@@ -273,7 +289,7 @@ function resolveEntry(
   const width = resolveWidth(entry, options.defaultWidthPx);
   const label = resolveLabel(entry.label, match);
   return {
-    column: { name: match.name, label, widthPx: width.widthPx, kind },
+    column: { name: match.name, label, widthPx: width.widthPx, kind, slot: entry.slot },
     issues: width.issue === undefined ? [] : [width.issue],
   };
 }
@@ -387,6 +403,39 @@ export function extraColumnsGanttKey(columns: readonly ExtraColumnDef[]): string
     return "";
   }
   return JSON.stringify(columns.map((c) => [c.name, c.widthPx]));
+}
+
+/** One column of the left list: a built-in one, or the extra column at textIndex. */
+export type ListColumn =
+  | { readonly type: "title" | "start" | "end" }
+  | { readonly type: "extra"; readonly column: ExtraColumnDef; readonly textIndex: number };
+
+/**
+ * The list's columns in display order. Columns without an index keep the
+ * sequence: Title, Start, End, then the extra ones in config order. A column
+ * with an index takes that 1-based position and pushes the rest to the right;
+ * if the position is taken it goes to the next one, and past the end it goes
+ * last.
+ */
+export function layoutColumns(extras: readonly ExtraColumnDef[]): readonly ListColumn[] {
+  const sequence: ListColumn[] = [{ type: "title" }, { type: "start" }, { type: "end" }];
+  const placed: { readonly slot: number; readonly item: ListColumn }[] = [];
+  extras.forEach((column, textIndex) => {
+    const item: ListColumn = { type: "extra", column, textIndex };
+    if (column.slot === undefined) {
+      sequence.push(item);
+    } else {
+      placed.push({ slot: column.slot, item });
+    }
+  });
+  // Array.prototype.sort is stable: equal indexes keep the config order.
+  placed.sort((a, b) => a.slot - b.slot);
+  let last = 0;
+  placed.forEach(({ slot, item }) => {
+    last = Math.max(slot, last + 1);
+    sequence.splice(last - 1, 0, item);
+  });
+  return sequence;
 }
 
 export interface CellTextMap {

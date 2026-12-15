@@ -1,16 +1,17 @@
 import * as React from "react";
-import { ExtraColumnDef } from "../columns";
+import { ListColumn } from "../columns";
 
 /**
- * The configured extra list columns and their cell texts (fork customization
+ * The list's columns in display order and the extra columns' cell texts (fork customization
  * #2), for TaskListHeader and TaskListTable.
  *
  * Kept apart from GanttDisplayContext on purpose: cellTexts changes on every
  * data update, while the display context (read by the tooltip) is stable.
  */
 export interface ExtraColumnsContextValue {
-  readonly columns: readonly ExtraColumnDef[];
-  /** Record id -> formatted texts, in column order. */
+  /** Title, Start, End and the extra columns, in display order. */
+  readonly layout: readonly ListColumn[];
+  /** Record id -> formatted texts; a column's text is at its textIndex. */
   readonly cellTexts: ReadonlyMap<string, readonly string[]>;
 }
 

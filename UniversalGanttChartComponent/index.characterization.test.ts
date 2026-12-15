@@ -15,6 +15,7 @@ import { IInputs } from "./generated/ManifestTypes";
 import { UniversalGanttChartComponent } from "./index";
 import { HierarchyRow } from "./hierarchy";
 import { TaskNode } from "./task-mapping";
+import { RowStyle, RowStylesResult } from "./row-styles";
 
 type Values = Readonly<Record<string, unknown>>;
 interface FakeRecordSpec {
@@ -33,6 +34,14 @@ interface Internals {
   generateTaskNodes: Generate<TaskNode[]>;
   generateRows: Generate<readonly HierarchyRow<TaskNode>[]>;
   getReportTitle(): string;
+  getRowStyleRules(
+    context: ComponentFramework.Context<IInputs>,
+    dataset: ComponentFramework.PropertyTypes.DataSet
+  ): RowStylesResult;
+  getRowStyles(
+    dataset: ComponentFramework.PropertyTypes.DataSet,
+    rules: RowStylesResult
+  ): ReadonlyMap<string, RowStyle>;
   _dataSet: ComponentFramework.PropertyTypes.DataSet;
 }
 
@@ -280,5 +289,53 @@ describe("getReportTitle — the print report heading (read on demand)", () => {
 
   test("the view has no klein_projectid column -> the view title (the column is never read)", () => {
     expect(title(null, "My Tasks")).toBe("My Tasks");
+  });
+});
+
+describe("row styles — rules and highlights per updateView", () => {
+  const config = (raw: string | null) =>
+    ({ parameters: { rowStyles: { raw } } }) as unknown as ComponentFramework.Context<IInputs>;
+  const VALID = '[{"column":"statuscode","equals":5,"bold":true}]';
+  const statusDataset = (loading: boolean, read: () => unknown = () => "5") =>
+    ({
+      loading,
+      columns: loading ? [] : [{ name: "statuscode", displayName: "Status", dataType: "OptionSet" }],
+      sortedRecordIds: ["a"],
+      records: { a: { getValue: read, getFormattedValue: () => "Approved" } },
+    }) as unknown as ComponentFramework.PropertyTypes.DataSet;
+
+  let warn: jest.SpyInstance;
+  beforeEach(() => {
+    warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => warn.mockRestore());
+
+  test("a bad config is logged once, not on every updateView; a changed config is read again", () => {
+    const { internals } = setUp(MODEL);
+    const first = internals.getRowStyleRules(config("[{"), statusDataset(false));
+    expect(internals.getRowStyleRules(config("[{"), statusDataset(false))).toBe(first);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(internals.getRowStyleRules(config(VALID), statusDataset(false)).rules).toHaveLength(1);
+  });
+
+  test("while loading: no rules at first, then the last result, and never a false unknown-column warning", () => {
+    const { internals } = setUp(MODEL);
+    expect(internals.getRowStyleRules(config(VALID), statusDataset(true)).rules).toEqual([]);
+    const loaded = internals.getRowStyleRules(config(VALID), statusDataset(false));
+    expect(internals.getRowStyleRules(config(VALID), statusDataset(true))).toBe(loaded);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test("highlights matching records; reads nothing without rules; reports unreadable records", () => {
+    const { internals } = setUp(MODEL);
+    const rules = internals.getRowStyleRules(config(VALID), statusDataset(false));
+    expect(internals.getRowStyles(statusDataset(false), rules).get("a")).toEqual({ bold: true, background: null });
+    const boom = jest.fn(() => {
+      throw new Error("boom");
+    });
+    expect(internals.getRowStyles(statusDataset(false, boom), { rules: [], messages: [] }).size).toBe(0);
+    expect(boom).not.toHaveBeenCalled();
+    expect(internals.getRowStyles(statusDataset(false, boom), rules).size).toBe(0);
+    expect(warn.mock.calls[0][0]).toContain("Row styles: reading values failed for 1 record(s)");
   });
 });

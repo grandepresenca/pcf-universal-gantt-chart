@@ -4,7 +4,9 @@ import { useGanttDisplayContext } from "./gantt-display-context";
 import { useExtraColumnsContext } from "./extra-columns-context";
 import { HierarchyRowInfo, useHierarchyContext } from "./hierarchy-context";
 import { ExtraColumnDef, isRightAlignedKind } from "../columns";
+import { useRowStylesContext } from "./row-styles-context";
 import { expanderSymbol, indentPx } from "../list-layout";
+import { RowStyle } from "../row-styles";
 
 /** Props gantt-task-react passes to a custom TaskListTable. */
 export interface TaskListTableProps {
@@ -161,17 +163,36 @@ function ExtraCell({
   );
 }
 
-/** Cells for the configured extra columns, after End. */
-function ExtraCells({ taskId }: { taskId: string }): React.ReactElement {
-  const { columns, cellTexts } = useExtraColumnsContext();
-  const texts = cellTexts.get(taskId);
+/** The row's cells in display order: Title, Start, End and the extra columns. */
+function ListCells({ task, rowWidth }: { task: Task; rowWidth: string }): React.ReactElement {
+  const { includeTime, formatDateShort } = useGanttDisplayContext();
+  const { layout, cellTexts } = useExtraColumnsContext();
+  const texts = cellTexts.get(task.id);
   return (
     <>
-      {columns.map((column, i) => (
-        <ExtraCell key={column.name} column={column} text={texts?.[i] ?? ""} />
-      ))}
+      {layout.map((item) => {
+        switch (item.type) {
+          case "title":
+            return <NameCell key="#title" task={task} rowWidth={rowWidth} />;
+          case "start":
+            return <DateCell key="#start" rowWidth={rowWidth} text={formatDateShort(task.start, includeTime)} />;
+          case "end":
+            return <DateCell key="#end" rowWidth={rowWidth} text={formatDateShort(task.end, includeTime)} />;
+          case "extra":
+            return <ExtraCell key={item.column.name} column={item.column} text={texts?.[item.textIndex] ?? ""} />;
+        }
+      })}
     </>
   );
+}
+
+/** The row's inline style; a highlight's background wins over the zebra stripe. */
+function rowCss(rowHeight: number, style: RowStyle | undefined): React.CSSProperties {
+  return {
+    height: rowHeight,
+    fontWeight: style?.bold ? "bold" : undefined,
+    backgroundColor: style?.background ?? undefined,
+  };
 }
 
 function TaskListRow({
@@ -187,11 +208,11 @@ function TaskListRow({
   isSelected: boolean;
   setSelectedTask: (taskId: string) => void;
 }): React.ReactElement {
-  const { includeTime, formatDateShort } = useGanttDisplayContext();
+  const rowStyles = useRowStylesContext();
   return (
     <div
       className="Gantt-Task-List_Row"
-      style={{ height: rowHeight }}
+      style={rowCss(rowHeight, rowStyles.get(task.id))}
       onClick={() => setSelectedTask(isSelected ? "" : task.id)}
     >
       <div className="Gantt-Task-List_Cell">
@@ -203,10 +224,7 @@ function TaskListRow({
           }
         ></div>
       </div>
-      <NameCell task={task} rowWidth={rowWidth} />
-      <DateCell rowWidth={rowWidth} text={formatDateShort(task.start, includeTime)} />
-      <DateCell rowWidth={rowWidth} text={formatDateShort(task.end, includeTime)} />
-      <ExtraCells taskId={task.id} />
+      <ListCells task={task} rowWidth={rowWidth} />
     </div>
   );
 }

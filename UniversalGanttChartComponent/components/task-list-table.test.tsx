@@ -10,6 +10,10 @@ import { ExpanderToggle, TaskListTable } from "./task-list-table";
 import { GanttDisplayContext, GanttDisplayContextValue } from "./gantt-display-context";
 import { ExtraColumnsContext, ExtraColumnsContextValue } from "./extra-columns-context";
 import { HierarchyContext, HierarchyRowInfo } from "./hierarchy-context";
+import { RowStylesContext } from "./row-styles-context";
+import { TaskListHeader } from "./task-list-header";
+import { ExtraColumnDef, layoutColumns } from "../columns";
+import { RowStyle } from "../row-styles";
 
 const task = (id: string): Task => ({
   id,
@@ -34,15 +38,16 @@ const DISPLAY: GanttDisplayContextValue = {
 
 function render(
   rows: [string, HierarchyRowInfo][],
-  options: { rowWidth?: string; collapsed?: string[]; extra?: ExtraColumnsContextValue; tasks?: string[] } = {}
+  options: { rowWidth?: string; collapsed?: string[]; extra?: ExtraColumnsContextValue; tasks?: string[]; styles?: [string, RowStyle][] } = {}
 ): string {
-  const extra = options.extra ?? { columns: [], cellTexts: new Map() };
+  const extra = options.extra ?? { layout: layoutColumns([]), cellTexts: new Map() };
   return renderToStaticMarkup(
     <GanttDisplayContext.Provider value={DISPLAY}>
       <ExtraColumnsContext.Provider value={extra}>
         <HierarchyContext.Provider
           value={{ rows: new Map(rows), collapsed: new Set(options.collapsed ?? []), toggle: () => undefined }}
         >
+          <RowStylesContext.Provider value={new Map(options.styles ?? [])}>
           <TaskListTable
             rowHeight={40}
             rowWidth={options.rowWidth ?? "155px"}
@@ -54,6 +59,7 @@ function render(
             setSelectedTask={() => undefined}
             onExpanderClick={() => undefined}
           />
+          </RowStylesContext.Provider>
         </HierarchyContext.Provider>
       </ExtraColumnsContext.Provider>
     </GanttDisplayContext.Provider>
@@ -129,12 +135,42 @@ describe("TaskListTable — expander and extra columns", () => {
 
   test("extra-column cells still follow End on an indented row", () => {
     const extra: ExtraColumnsContextValue = {
-      columns: [{ name: "klein_wbs", label: "WBS", widthPx: 80, kind: "text" }],
+      layout: layoutColumns([{ name: "klein_wbs", label: "WBS", widthPx: 80, kind: "text" }]),
       cellTexts: new Map([["c", ["5.15.4"]]]),
     };
     const row = rowOf(render([["c", { depth: 2, hasChildren: false }]], { extra }), "c");
     expect(row).toContain("width:32px");
     expect(row.indexOf("2026-01-02")).toBeLessThan(row.indexOf("5.15.4"));
+  });
+});
+
+describe("column order and row highlights", () => {
+  const pct: ExtraColumnDef = { name: "percentcomplete", label: "% Complete", widthPx: 90, kind: "number", slot: 2 };
+  const extra: ExtraColumnsContextValue = { layout: layoutColumns([pct]), cellTexts: new Map([["c", ["42"]]]) };
+
+  test("an indexed column is in the same place in the header and in the rows", () => {
+    const row = rowOf(render([["c", { depth: 0, hasChildren: false }]], { extra }), "c");
+    expect(row.indexOf(">Name c<")).toBeLessThan(row.indexOf('title="42"'));
+    expect(row.indexOf('title="42"')).toBeLessThan(row.indexOf("2026-01-01"));
+    const header = renderToStaticMarkup(
+      <GanttDisplayContext.Provider value={DISPLAY}>
+        <ExtraColumnsContext.Provider value={extra}>
+          <TaskListHeader headerHeight={50} rowWidth="155px" fontFamily="Segoe UI" fontSize="14px" />
+        </ExtraColumnsContext.Provider>
+      </GanttDisplayContext.Provider>
+    );
+    const at = ["Title<", "% Complete<", "Start<", "End<"].map((label) => header.indexOf(label));
+    expect(at.every((x) => x >= 0)).toBe(true);
+    expect(at.slice().sort((a, b) => a - b)).toEqual(at);
+  });
+
+  test("only the highlighted row gets bold and a background", () => {
+    const html = render(
+      [["a", { depth: 0, hasChildren: false }], ["b", { depth: 0, hasChildren: false }]],
+      { styles: [["a", { bold: true, background: "#FFF4CE" }]] }
+    );
+    expect(rowOf(html, "a")).toContain('style="height:40px;font-weight:bold;background-color:#FFF4CE"');
+    expect(rowOf(html, "b")).toContain('style="height:40px"');
   });
 });
 

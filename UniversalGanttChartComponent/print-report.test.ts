@@ -68,11 +68,11 @@ describe("escapeHtml and safeColor", () => {
     expect(escapeHtml(`<b a="1">'&'</b>`)).toBe("&lt;b a=&quot;1&quot;&gt;&#39;&amp;&#39;&lt;/b&gt;");
   });
 
-  test.each(["#abc", "#A1B2C3", "#11223344", "rgb(1, 2, 3)", "rgba(1,2,3,0.5)", " #abc "])("%p is a safe colour", (c) => {
+  test.each(["#abc", "#A1B2C3", "#11223344", "rgb(1, 2, 3)", "rgba(1,2,3,0.5)", "rgba(1,2,3,.5)", "rgb(10% 20% 30%)", "#abcd", " #abc "])("%p is a safe colour", (c) => {
     expect(safeColor(c)).toBe(c.trim());
   });
 
-  test.each(["red", "#12", "#ggg", "url(x)", "rgb(1,2,3);background:url(x)", "expression(alert(1))", null, undefined])("%p is rejected", (c) => {
+  test.each(["red", "#12", "#ggg", "#FFF4C", "#1234567", "rgb(,,,)", "rgb(1)", "rgb(1,2,3,4,5)", "url(x)", "rgb(1,2,3);background:url(x)", "expression(alert(1))", null, undefined])("%p is rejected", (c) => {
     expect(safeColor(c)).toBeNull();
   });
 });
@@ -141,5 +141,21 @@ describe("buildPrintHtml — rows", () => {
   test("a row with invalid dates prints without a bar", () => {
     const html = buildPrintHtml(model([row("ok"), row("bad", { start: new Date("x"), end: new Date("x") })]));
     expect(html.match(/class="bar"/g)).toHaveLength(1);
+  });
+
+  test("a highlighted row prints bold and/or with its background; unsafe colours never reach the HTML", () => {
+    const html = buildPrintHtml(model([
+      row("both", { highlight: { bold: true, background: "#FFF4CE" } }),
+      row("bg", { highlight: { bold: false, background: "#abc" } }),
+      row("bad", { highlight: { bold: true, background: '"><script>' } }),
+      row("parent", { hasChildren: true, highlight: { bold: true, background: null } }),
+      row("none"),
+    ]));
+    expect(html).toContain('<tr class="strong" style="background:#FFF4CE"><td class="name" title="Task both">');
+    expect(html).toContain('<tr style="background:#abc"><td class="name" title="Task bg">');
+    expect(html).toContain('<tr class="strong"><td class="name" title="Task bad">');
+    expect(html).toContain('<tr class="parent strong"><td class="name" title="Task parent">');
+    expect(html).toContain(".parent.strong td.name { font-weight: 700; }");
+    expect(html).toContain('<tr><td class="name" title="Task none">');
   });
 });

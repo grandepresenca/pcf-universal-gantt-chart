@@ -20,6 +20,7 @@ import {
   ExtraColumnsContext,
   ExtraColumnsContextValue,
 } from "./extra-columns-context";
+import { RowStylesContext } from "./row-styles-context";
 import { ExtraColumnsNotice } from "./extra-columns-notice";
 import {
   HierarchyContext,
@@ -27,7 +28,8 @@ import {
   HierarchyRowInfo,
 } from "./hierarchy-context";
 import { isErrorDialogOptions } from "../helper";
-import { ExtraColumnDef } from "../columns";
+import { ExtraColumnDef, layoutColumns } from "../columns";
+import { RowStyle } from "../row-styles";
 import { HierarchyRow, toggleCollapsed } from "../hierarchy";
 import { TaskNode, toPrintRows, visibleTasks } from "../task-mapping";
 import { buildPrintHtml, exportFileName } from "../print-report";
@@ -66,8 +68,10 @@ export type UniversalGanttProps = {
   extraColumns: readonly ExtraColumnDef[];
   /** Record id -> extra column texts, in extraColumns order. */
   extraCellTexts: ReadonlyMap<string, readonly string[]>;
-  /** Maker-facing extra-columns configuration issues; empty when fine. */
-  extraColumnMessages: readonly string[];
+  /** Record id -> highlight, for the list and the print report. */
+  rowStyles: ReadonlyMap<string, RowStyle>;
+  /** Maker-facing configuration issues (extra columns, row styles); empty when fine. */
+  configMessages: readonly string[];
   /** Remounts <Gantt> when the extra column set changes (list width). */
   extraColumnsKey: string;
 } & EventOption &
@@ -79,7 +83,7 @@ function useExtraColumnsValue(
   cellTexts: ReadonlyMap<string, readonly string[]>
 ): ExtraColumnsContextValue {
   return React.useMemo<ExtraColumnsContextValue>(
-    () => ({ columns, cellTexts }),
+    () => ({ layout: layoutColumns(columns), cellTexts }),
     [columns, cellTexts]
   );
 }
@@ -137,7 +141,7 @@ function usePrintReport(
   getReportTitle: () => string,
   formatDateShort: (value: Date, includeTime?: boolean) => string
 ): () => void {
-  const { context, rows, recordDisplayName, startDisplayName, endDisplayName, includeTime, locale } = props;
+  const { context, rows, rowStyles, recordDisplayName, startDisplayName, endDisplayName, includeTime, locale } = props;
   return React.useCallback(() => {
     const now = new Date();
     const title = getReportTitle();
@@ -146,7 +150,7 @@ function usePrintReport(
       generatedText: context.resources.getString("Print_Generated").replace("{0}", context.formatting.formatDateLong(now)),
       fileName: exportFileName(title, now),
       columns: { task: recordDisplayName, start: startDisplayName, end: endDisplayName },
-      rows: toPrintRows(rows, (date) => formatDateShort(date, includeTime)),
+      rows: toPrintRows(rows, (date) => formatDateShort(date, includeTime), rowStyles),
       tickLabel: (date, unit) => tickLabel(date, unit, locale),
     });
     try {
@@ -157,7 +161,7 @@ function usePrintReport(
         details: e instanceof Error ? e.message : String(e),
       });
     }
-  }, [context, rows, getReportTitle, recordDisplayName, startDisplayName, endDisplayName, includeTime, locale, formatDateShort]);
+  }, [context, rows, rowStyles, getReportTitle, recordDisplayName, startDisplayName, endDisplayName, includeTime, locale, formatDateShort]);
 }
 
 /** Builds the GanttDisplayContext value; recomputed only when an input changes. */
@@ -206,7 +210,8 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
     getReportTitle,
     extraColumns,
     extraCellTexts,
-    extraColumnMessages,
+    rowStyles,
+    configMessages,
     extraColumnsKey,
     ...ganttProps
   } = props;
@@ -339,20 +344,22 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
         }}
         onPrint={handlePrint}
       />
-      <ExtraColumnsNotice messages={extraColumnMessages} />
+      <ExtraColumnsNotice messages={configMessages} />
       <GanttDisplayContext.Provider value={displayContext}>
         <ExtraColumnsContext.Provider value={extraColumnsValue}>
           <HierarchyContext.Provider value={hierarchyValue}>
-            <Gantt
-              key={extraColumnsKey}
-              {...ganttProps}
-              {...options}
-              tasks={tasks}
-              viewMode={view}
-              onDoubleClick={handleOpenRecord}
-              onDateChange={handleDateChange}
-              onSelect={handleSelect}
-            />
+            <RowStylesContext.Provider value={rowStyles}>
+              <Gantt
+                key={extraColumnsKey}
+                {...ganttProps}
+                {...options}
+                tasks={tasks}
+                viewMode={view}
+                onDoubleClick={handleOpenRecord}
+                onDateChange={handleDateChange}
+                onSelect={handleSelect}
+              />
+            </RowStylesContext.Provider>
           </HierarchyContext.Provider>
         </ExtraColumnsContext.Provider>
       </GanttDisplayContext.Provider>

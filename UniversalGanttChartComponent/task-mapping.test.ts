@@ -139,22 +139,28 @@ describe("toPrintRows", () => {
   ]).rows;
 
   test("EVERY row, in tree order, with depth and hasChildren (expanded, whatever is collapsed on screen)", () => {
-    const rows = toPrintRows(tree, () => "");
+    const rows = toPrintRows(tree, () => "", new Map());
     expect(rows.map((r) => [r.id, r.depth, r.hasChildren])).toEqual([["p", 0, true], ["c", 1, true], ["g", 2, false]]);
   });
 
   test("names, dates (formatted by the caller), kind and colour come from the task", () => {
     const task = { ...tree[0].node.task, end: new Date("2026-01-20"), type: "milestone" as const, styles: { backgroundColor: "#abcdef" } };
     const styled: TaskNode = { ...tree[0].node, task };
-    const [r] = toPrintRows([{ node: styled, depth: 0, hasChildren: false }], (d) => `D${d.getUTCDate()}`);
+    const [r] = toPrintRows([{ node: styled, depth: 0, hasChildren: false }], (d) => `D${d.getUTCDate()}`, new Map());
     expect(r).toMatchObject({ name: "p", kind: "milestone", color: "#abcdef", startText: "D1", endText: "D20" });
     expect(r.start).toBe(styled.task.start);
   });
 
   test("project stays project; any other type prints as a task; no styles -> no colour", () => {
-    const as = (type: TaskNode["task"]["type"]) => toPrintRows([{ node: { ...tree[0].node, task: { ...tree[0].node.task, type } }, depth: 0, hasChildren: false }], () => "")[0];
+    const as = (type: TaskNode["task"]["type"]) => toPrintRows([{ node: { ...tree[0].node, task: { ...tree[0].node.task, type } }, depth: 0, hasChildren: false }], () => "", new Map())[0];
     expect(as("project").kind).toBe("project");
     expect(as("task").kind).toBe("task");
     expect(as("task").color).toBeNull();
+  });
+
+  test("a highlighted row carries its style; the others carry none", () => {
+    const style = { bold: true, background: "#FFF4CE" };
+    const rows = toPrintRows(tree, () => "", new Map([["c", style]]));
+    expect(rows.map((r) => r.highlight)).toEqual([undefined, style, undefined]);
   });
 });

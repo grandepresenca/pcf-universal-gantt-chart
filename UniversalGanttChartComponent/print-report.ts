@@ -10,6 +10,7 @@
 // page splits. Every text and colour from the data is escaped/validated.
 
 import { BarGeometry, barGeometry, printScale, PrintScale, TickUnit } from "./print-timeline";
+import type { RowStyle } from "./row-styles";
 
 /** One task line of the report, in display (tree) order. */
 export interface PrintRow {
@@ -23,6 +24,8 @@ export interface PrintRow {
   readonly color: string | null;
   readonly startText: string;
   readonly endText: string;
+  /** The row's configured highlight, if any. */
+  readonly highlight?: RowStyle;
 }
 
 export interface PrintModel {
@@ -51,13 +54,17 @@ export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ESCAPES[c]);
 }
 
-/** A CSS colour only if it is a plain hex or rgb()/rgba() value; otherwise null. */
+const HEX_COLOR = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+/** Three or four numbers (or percentages), separated by commas or spaces. */
+const RGB_COLOR = /^rgba?\(\s*\d+(\.\d+)?%?((\s*,\s*|\s+)(\d+(\.\d+)?|\.\d+)%?){2,3}\s*\)$/i;
+
+/** A CSS colour only if it is a well-formed hex or rgb()/rgba() value; otherwise null. */
 export function safeColor(color: string | null | undefined): string | null {
   if (color === null || color === undefined) {
     return null;
   }
   const c = color.trim();
-  return /^#[0-9a-f]{3,8}$/i.test(c) || /^rgba?\(\s*[\d.\s,%]+\)$/i.test(c) ? c : null;
+  return HEX_COLOR.test(c) || RGB_COLOR.test(c) ? c : null;
 }
 
 /** The project name when every row shares one; otherwise the view title; otherwise "Gantt". */
@@ -97,6 +104,7 @@ th, td { height: 6mm; padding: 0 1.5mm; border-bottom: 1px solid #ddd; white-spa
 th { font-weight: 600; border-bottom: 1px solid #999; }
 col.task { width: 28%; } col.date { width: 8%; }
 .parent td.name { font-weight: 600; }
+.strong td, .parent.strong td.name { font-weight: 700; }
 td.tl, th.tl { position: relative; padding: 0; }
 .grid { position: absolute; top: 0; bottom: 0; border-left: 1px solid #e6e6e6; }
 .tick { position: absolute; top: 1.5mm; padding-left: 1mm; font-size: 7pt; font-weight: 400; border-left: 1px solid #999; height: 4.5mm; }
@@ -118,12 +126,22 @@ function barHtml(geometry: BarGeometry, row: PrintRow): string {
   return "";
 }
 
+/** The <tr> attributes: parent and highlight classes, and the highlight's background. */
+function rowAttrs(row: PrintRow): string {
+  const classes = [row.hasChildren ? "parent" : "", row.highlight?.bold ? "strong" : ""].filter((c) => c !== "");
+  const background = safeColor(row.highlight?.background);
+  return (
+    (classes.length === 0 ? "" : ` class="${classes.join(" ")}"`) +
+    (background === null ? "" : ` style="background:${background}"`)
+  );
+}
+
 function rowHtml(row: PrintRow, scale: PrintScale | null, grid: string): string {
   const indent = Math.min(Math.max(row.depth, 0), MAX_INDENT_DEPTH) * INDENT_MM;
   const bar = scale === null ? "" : barHtml(barGeometry(row, scale.range, row.kind === "milestone"), row);
   const name = escapeHtml(row.name);
   return (
-    `<tr${row.hasChildren ? ' class="parent"' : ""}>` +
+    `<tr${rowAttrs(row)}>` +
     `<td class="name" title="${name}"><span style="padding-left:${indent}mm">${name}</span></td>` +
     `<td>${escapeHtml(row.startText)}</td><td>${escapeHtml(row.endText)}</td>` +
     `<td class="tl">${grid}${bar}</td></tr>`

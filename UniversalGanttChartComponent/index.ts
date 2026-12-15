@@ -18,6 +18,7 @@ import {
 import { HierarchyRow, indexRecordIds, resolveParentRecordId } from "./hierarchy";
 import { TaskNode, buildHierarchy, cycleWarning } from "./task-mapping";
 import { reportTitle } from "./print-report";
+import { RowStyle, RowStylesResult, buildRowStyleMap, resolveRowStyles } from "./row-styles";
 
 /** The task -> project lookup (ADR-001); used only for the print report's heading. */
 const PROJECT_COLUMN = "klein_projectid";
@@ -60,6 +61,11 @@ const NO_EXTRA_COLUMNS: ResolvedExtraColumns = Object.freeze({
   messages: Object.freeze([]),
   ganttKey: "",
 });
+const NO_ROW_STYLE_RULES: RowStylesResult = Object.freeze({
+  rules: Object.freeze([]),
+  messages: Object.freeze([]),
+});
+const NO_ROW_STYLES: ReadonlyMap<string, RowStyle> = new Map();
 const NO_CELL_TEXTS: ReadonlyMap<string, readonly string[]> = new Map();
 
 export class UniversalGanttChartComponent
@@ -88,6 +94,8 @@ export class UniversalGanttChartComponent
   private _extraColumns:
     | { readonly key: string; readonly result: ResolvedExtraColumns }
     | undefined;
+  /** Last resolved row-style rules and the inputs they came from. */
+  private _rowStyles: { readonly key: string; readonly result: RowStylesResult } | undefined;
 
   constructor() {
     this.handleViewModeChange = this.handleViewModeChange.bind(this);
@@ -186,6 +194,7 @@ export class UniversalGanttChartComponent
 
       const fontSize = context.parameters.fontSize.raw || "14px";
       const extra = this.getExtraColumns(context, this._dataSet);
+      const styleRules = this.getRowStyleRules(context, this._dataSet);
       //create gantt
       const gantt = React.createElement(UniversalGantt, {
         context,
@@ -218,7 +227,8 @@ export class UniversalGanttChartComponent
         getReportTitle: this.getReportTitle,
         extraColumns: extra.columns,
         extraCellTexts: this.getExtraCellTexts(this._dataSet, extra.columns),
-        extraColumnMessages: extra.messages,
+        rowStyles: this.getRowStyles(this._dataSet, styleRules),
+        configMessages: extra.messages.concat(styleRules.messages),
         extraColumnsKey: extra.ganttKey,
       });
 
@@ -287,6 +297,49 @@ export class UniversalGanttChartComponent
       );
     }
     return cells;
+  }
+
+  /**
+   * The row-style rules for this updateView; cached and guarded while loading
+   * exactly like getExtraColumns, and logged once per change.
+   */
+  private getRowStyleRules(
+    context: ComponentFramework.Context<IInputs>,
+    dataset: DataSet
+  ): RowStylesResult {
+    if (dataset.loading) {
+      return this._rowStyles?.result ?? NO_ROW_STYLE_RULES;
+    }
+    const raw = context.parameters.rowStyles.raw;
+    const key = extraColumnsCacheKey(raw, dataset.columns, 0);
+    if (this._rowStyles?.key !== key) {
+      const result = resolveRowStyles(raw, dataset.columns);
+      result.messages.forEach((message) => console.warn(message));
+      this._rowStyles = { key, result };
+    }
+    return this._rowStyles.result;
+  }
+
+  /** Highlights per record id. Nothing is read when there are no rules. */
+  private getRowStyles(
+    dataset: DataSet,
+    { rules }: RowStylesResult
+  ): ReadonlyMap<string, RowStyle> {
+    if (rules.length === 0) {
+      return NO_ROW_STYLES;
+    }
+    const { styles, failedIds } = buildRowStyleMap(
+      dataset.sortedRecordIds,
+      (id) => dataset.records[id],
+      rules
+    );
+    if (failedIds.length > 0) {
+      console.warn(
+        `Row styles: reading values failed for ${failedIds.length} record(s); they are not highlighted.`,
+        failedIds
+      );
+    }
+    return styles;
   }
 
   /**
