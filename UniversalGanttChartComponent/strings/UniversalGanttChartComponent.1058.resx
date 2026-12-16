@@ -118,39 +118,48 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Confirm" xml:space="preserve">
-    <value>Ви впевнені?</value>
+    <value>Are you sure?</value>
   </data>
   <data name="Day_Name" xml:space="preserve">
-    <value>день</value>
+    <value>day</value>
   </data>
   <data name="Duration" xml:space="preserve">
-    <value>Тривалість</value>
+    <value>Duration</value>
   </data>
   <data name="Duration_Metric" xml:space="preserve">
-    <value>день(і)</value>
+    <value>day(s)</value>
   </data>
   <data name="Half_Of_Day_Name" xml:space="preserve">
-    <value>пів дня</value>
+    <value>half of day</value>
   </data>
   <data name="Month_Name" xml:space="preserve">
-    <value>місяць</value>
+    <value>month</value>
   </data>
   <data name="More" xml:space="preserve">
-    <value>Більше Записів</value>
+    <value>More Records</value>
   </data>
   <data name="Quarter_Of_Day_Name" xml:space="preserve">
-    <value>четверть дня</value>
+    <value>quarter of day</value>
   </data>
   <data name="Week_Name" xml:space="preserve">
-    <value>неділя</value>
+    <value>week</value>
   </data>
   <data name="Print_Report" xml:space="preserve">
-    <value>Друк / PDF</value>
+    <value>Print / PDF</value>
   </data>
   <data name="Print_Generated" xml:space="preserve">
-    <value>Створено {0}</value>
+    <value>Generated {0}</value>
   </data>
   <data name="Print_Blocked" xml:space="preserve">
-    <value>Не вдалося відкрити діалогове вікно друку. Дозвольте спливаючі вікна для цього сайту або скористайтеся іншим браузером.</value>
+    <value>The print dialog could not be opened. Allow pop-ups for this site, or try another browser.</value>
+  </data>
+  <data name="Loading_Records" xml:space="preserve">
+    <value>Loading records…</value>
+  </data>
+  <data name="Tasks_Incomplete" xml:space="preserve">
+    <value>The list is incomplete: {0} records loaded. Narrow the view or refresh it.</value>
+  </data>
+  <data name="No_Records" xml:space="preserve">
+    <value>There are no records to show.</value>
   </data>
 </root>

@@ -14,3 +14,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.Gantt-Empty {
+  padding: 2rem 1rem;
+  color: #605e5c;
+  font-size: 14px;
+  text-align: center;
+}

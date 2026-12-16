@@ -6,7 +6,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Task } from "gantt-task-react";
-import { ExpanderToggle, TaskListTable } from "./task-list-table";
+import { ExpanderToggle, TaskListTable, TaskListTableProps, sameList } from "./task-list-table";
 import { GanttDisplayContext, GanttDisplayContextValue } from "./gantt-display-context";
 import { ExtraColumnsContext, ExtraColumnsContextValue } from "./extra-columns-context";
 import { HierarchyContext, HierarchyRowInfo } from "./hierarchy-context";
@@ -215,5 +215,22 @@ describe("ExpanderToggle — interaction", () => {
     const props = toggleProps(false, false, jest.fn());
     expect(props.onClick).toBeUndefined();
     expect(props.onKeyDown).toBeUndefined();
+  });
+});
+
+describe("sameList — when the list may skip a re-render", () => {
+  const props: TaskListTableProps = {
+    rowHeight: 50, rowWidth: "155px", fontFamily: "f", fontSize: "14px", locale: "en",
+    tasks: [task("a")], selectedTaskId: "", setSelectedTask: () => undefined, onExpanderClick: () => undefined,
+  };
+
+  test("a wheel step only brings new callbacks: skip", () => {
+    expect(sameList(props, { ...props, setSelectedTask: () => undefined, onExpanderClick: () => undefined })).toBe(true);
+  });
+
+  test.each<Partial<TaskListTableProps>>([
+    { tasks: [task("a")] }, { selectedTaskId: "a" }, { rowHeight: 40 }, { rowWidth: "1px" }, { fontFamily: "g" }, { fontSize: "1px" },
+  ])("%j changes what is shown: render", (change) => {
+    expect(sameList(props, { ...props, ...change })).toBe(false);
   });
 });

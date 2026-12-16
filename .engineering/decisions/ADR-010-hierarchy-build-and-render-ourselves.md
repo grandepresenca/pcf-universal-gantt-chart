@@ -1,6 +1,6 @@
 # ADR-010: Build and render the task hierarchy ourselves; client-side collapse
 
-- **Status:** Accepted
+- **Status:** Accepted; decision 9 (paging) superseded by ADR-011
 - **Date:** 2026-10-01 (decisions approved); recorded 2026-10-02
 - **Deciders:** Yuri Porto
 - **Context area:** pcf

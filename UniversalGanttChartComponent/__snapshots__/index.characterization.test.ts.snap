@@ -265,32 +265,12 @@ exports[`generateTaskNodes — characterization (Task[] + metadata calls) model 
       "klein_colorcode",
     ],
     [
-      "task",
-      "klein_colorcode",
-    ],
-    [
-      "task",
-      "EntityColor",
-    ],
-    [
-      "msdyn_other",
-      "klein_colorcode",
-    ],
-    [
-      "task",
-      "klein_colorcode",
-    ],
-    [
       "msdyn_other",
       "klein_colorcode",
     ],
     [
       "msdyn_third",
       "klein_colorcode",
-    ],
-    [
-      "task",
-      "EntityColor",
     ],
   ],
   "tasks": [

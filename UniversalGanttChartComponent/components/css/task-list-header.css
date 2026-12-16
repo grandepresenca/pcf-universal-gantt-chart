@@ -53,6 +53,17 @@
   user-select: none;
 }
 
+.Gantt-Header_Loading {
+  margin-left: 0.75rem;
+  color: #605e5c;
+  font-size: 12px;
+}
+
+.Gantt-Button_Header:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .Gantt-Header_Separator {
   text-align: center;
   vertical-align: middle;

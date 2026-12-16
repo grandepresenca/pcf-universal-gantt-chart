@@ -1,7 +1,7 @@
 // print-timeline.test.ts — the printed timeline's scale and bar positions.
 // Dates are built in local time (new Date(y, m, d)), like the module.
 
-import { alignRange, barGeometry, dataRange, MIN_BAR_PCT, printScale, tickLabel, ticks, tickUnit, xPct } from "./print-timeline";
+import { alignRange, barGeometry, dataRange, MIN_BAR_PCT, printScale, tickLabel, ticks, tickUnit, xPct, longDate } from "./print-timeline";
 
 const d = (y: number, m: number, day = 1): Date => new Date(y, m - 1, day);
 const item = (start: Date, end: Date) => ({ start, end });
@@ -121,4 +121,8 @@ describe("tickLabel", () => {
   test("an empty locale falls back to the runtime default", () => {
     expect(tickLabel(d(2026, 3, 1), "month", "")).toBe(d(2026, 3, 1).toLocaleDateString(undefined, { month: "short", year: "2-digit" }));
   });
+});
+
+test("longDate spells the month in English", () => {
+  expect(longDate(new Date(2026, 11, 16))).toBe("December 16, 2026");
 });

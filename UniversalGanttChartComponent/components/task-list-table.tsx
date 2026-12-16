@@ -229,7 +229,23 @@ function TaskListRow({
   );
 }
 
-export function TaskListTable({
+/**
+ * The library re-renders the list on every wheel step and passes new callbacks
+ * each time; only these props change what the list shows. setSelectedTask may
+ * be skipped: it depends on the tasks and the selection, which are compared.
+ */
+export function sameList(a: TaskListTableProps, b: TaskListTableProps): boolean {
+  return (
+    a.tasks === b.tasks &&
+    a.selectedTaskId === b.selectedTaskId &&
+    a.rowHeight === b.rowHeight &&
+    a.rowWidth === b.rowWidth &&
+    a.fontFamily === b.fontFamily &&
+    a.fontSize === b.fontSize
+  );
+}
+
+const TaskRows = React.memo(function TaskRows({
   rowHeight,
   rowWidth,
   tasks,
@@ -258,4 +274,9 @@ export function TaskListTable({
       ))}
     </div>
   );
+}, sameList);
+
+/** A plain component, because <Gantt> calls for one; the memo is inside. */
+export function TaskListTable(props: TaskListTableProps): React.ReactElement {
+  return <TaskRows {...props} />;
 }

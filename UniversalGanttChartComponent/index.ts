@@ -3,10 +3,10 @@ import { Xrm } from "./xrm";
 import * as ReactDOM from "react-dom";
 import * as React from "react";
 import { Task, ViewMode } from "gantt-task-react";
-import { UniversalGantt } from "./components/universal-gantt";
+import { UniversalGantt, UniversalGanttProps } from "./components/universal-gantt";
 import { generate } from "@ant-design/colors";
 import { TaskType } from "gantt-task-react/dist/types/public-types";
-import { isErrorDialogOptions } from "./helper";
+import { withTimeout } from "./helper";
 import {
   ExtraColumnDef,
   buildCellTextMap,
@@ -19,6 +19,27 @@ import { HierarchyRow, indexRecordIds, resolveParentRecordId } from "./hierarchy
 import { TaskNode, buildHierarchy, cycleWarning } from "./task-mapping";
 import { reportTitle } from "./print-report";
 import { RowStyle, RowStylesResult, buildRowStyleMap, resolveRowStyles } from "./row-styles";
+import {
+  INITIAL_PAGING,
+  LoadStatus,
+  MAX_RECORDS,
+  PagingAction,
+  PagingMemory,
+  PagingStep,
+  hostRowCount,
+  nextPagingStep,
+} from "./paging";
+
+/** The smallest container height (minus our header) believed to come from the host. */
+const MIN_MEASURED_HEIGHT = 100;
+/** A colour lookup that hangs must not keep the chart from drawing. */
+const METADATA_TIMEOUT_MS = 10000;
+
+/** Month names are in English like every other text, whatever the user's language. */
+const UI_LOCALE = "en";
+
+/** How long a paging request may go unanswered before we move on. */
+const PAGING_TIMEOUT_MS = 15000;
 
 /** The task -> project lookup (ADR-001); used only for the print report's heading. */
 const PROJECT_COLUMN = "klein_projectid";
@@ -86,7 +107,6 @@ export class UniversalGanttChartComponent
   private _viewMode: ViewMode;
   private _crmUserTimeOffset: number;
   private _dataSet: DataSet;
-  private _locale: string;
   private _taskTypeMap: Record<string, TaskType> | undefined;
   /** The parent-cycle warning is logged once per control instance. */
   private _cycleWarningShown = false;
@@ -96,6 +116,24 @@ export class UniversalGanttChartComponent
     | undefined;
   /** Last resolved row-style rules and the inputs they came from. */
   private _rowStyles: { readonly key: string; readonly result: RowStylesResult } | undefined;
+  /** Progress of loading every page (ADR-011). */
+  private _paging: PagingMemory = INITIAL_PAGING;
+  private _pagingTimer: number | undefined;
+  private _context: ComponentFramework.Context<IInputs>;
+  /** The host's page size before we raised it, and its first partial page. */
+  private _hostPageSize: number | undefined;
+  private _firstPartialPage: number | undefined;
+  /** Only the latest render may draw: rendering awaits metadata. */
+  private _renderRun = 0;
+  /** What is on screen; stays there while more pages load. */
+  private _shownProps: UniversalGanttProps | undefined;
+  /** The dataset's records behind _shownProps, with and without a row. */
+  private _shownIds: ReadonlySet<string> = new Set();
+  private _destroyed = false;
+  /** Entity metadata for bar colours, asked once per entity and attribute. */
+  private _metadata = new Map<string, Promise<ComponentFramework.PropertyHelper.EntityMetadata>>();
+  /** A colour lookup failed: logged once, and asked again on the next updateView. */
+  private _metadataFailed = false;
 
   constructor() {
     this.handleViewModeChange = this.handleViewModeChange.bind(this);
@@ -116,17 +154,127 @@ export class UniversalGanttChartComponent
     this._crmUserTimeOffset =
       context.userSettings.getTimeZoneOffsetMinutes(new Date()) +
       new Date().getTimezoneOffset();
-    context.parameters.entityDataSet.paging.setPageSize(5000);
+    const { paging } = context.parameters.entityDataSet;
+    this._hostPageSize = paging.pageSize;
+    paging.setPageSize(MAX_RECORDS);
   }
 
   public updateView(context: ComponentFramework.Context<IInputs>): void {
-    this.updateViewAsync(context);
+    this._context = context;
+    void this.loadAndRender(false);
   }
 
   /**
-   * Async wrapper for update view method
+   * Draws this updateView and asks for the records still missing (ADR-011).
+   * The first page is drawn at once; after that the chart keeps what it shows
+   * until everything has arrived, so rows and the time scale move only once.
    */
-  private async updateViewAsync(context: ComponentFramework.Context<IInputs>) {
+  private async loadAndRender(timedOut: boolean): Promise<void> {
+    const step = this.pagingStep(timedOut);
+    if (step.status === "loading" && this.canKeepShownRows()) {
+      this._renderRun++;
+      this.drawShown("loading");
+      this.perform(step);
+    } else if (step.action === "none") {
+      this._paging = step.memory;
+      await this.updateViewAsync(this._context, step.status);
+    } else if (await this.updateViewAsync(this._context, step.status)) {
+      // Decided again: the dataset may have changed while the page was drawn.
+      // If a newer updateView took over, that one asks instead.
+      this.perform(this.pagingStep(timedOut));
+    }
+  }
+
+  private pagingStep(timedOut: boolean): PagingStep {
+    const { loading, paging, sortedRecordIds } = this._context.parameters.entityDataSet;
+    if (!loading && paging.hasNextPage && this._firstPartialPage === undefined) {
+      this._firstPartialPage = sortedRecordIds.length;
+    }
+    return nextPagingStep(
+      this._paging,
+      {
+        loading,
+        hasNextPage: paging.hasNextPage,
+        hasPreviousPage: paging.hasPreviousPage,
+        ids: sortedRecordIds,
+        total: paging.totalResultCount,
+      },
+      timedOut
+    );
+  }
+
+  /** Whether the rows on screen still stand for the dataset's (not another view's). */
+  private canKeepShownRows(): boolean {
+    const shown = this._shownProps;
+    if (!shown || shown.rows.length === 0) {
+      return false;
+    }
+    const { loading, sortedRecordIds: ids } = this._context.parameters.entityDataSet;
+    return loading || ids.length === 0 || this._shownIds.has(ids[0]);
+  }
+
+  /** Remembers the step and performs its action, with nothing in between. */
+  private perform(step: PagingStep): void {
+    this._paging = step.memory;
+    this.requestPage(step.action);
+  }
+
+  /** Performs a paging action; the host answers with another updateView. */
+  private requestPage(action: PagingAction): void {
+    if (this._destroyed || action === "none") {
+      return;
+    }
+    window.clearTimeout(this._pagingTimer);
+    this._pagingTimer = window.setTimeout(() => this.onPagingTimeout(), PAGING_TIMEOUT_MS);
+    const dataset = this._context.parameters.entityDataSet;
+    if (action === "resize") {
+      dataset.paging.setPageSize(MAX_RECORDS);
+      dataset.refresh();
+    } else if (action === "next") {
+      dataset.paging.loadNextPage();
+    } else {
+      dataset.paging.loadExactPage(1);
+    }
+  }
+
+  /** No answer in time: move on, unless the host is still loading or already answered. */
+  private onPagingTimeout(): void {
+    if (this._destroyed || this._paging.pending === null) {
+      return;
+    }
+    if (this._context.parameters.entityDataSet.loading) {
+      this._pagingTimer = window.setTimeout(() => this.onPagingTimeout(), PAGING_TIMEOUT_MS);
+      return;
+    }
+    void this.loadAndRender(true);
+  }
+
+  /** Draws the rows already on screen again, with another status. */
+  private drawShown(loadStatus: LoadStatus): void {
+    if (!this._shownProps || this._destroyed) {
+      return;
+    }
+    try {
+      this.draw({ ...this._shownProps, loadStatus });
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  private draw(props: UniversalGanttProps): void {
+    ReactDOM.render(React.createElement(UniversalGantt, props), this._container);
+    this._shownProps = props;
+  }
+
+  /**
+   * Builds the rows and draws the chart. False when a newer updateView took
+   * over meanwhile (or the control is gone), so this one must do nothing more.
+   */
+  private async updateViewAsync(
+    context: ComponentFramework.Context<IInputs>,
+    loadStatus: LoadStatus
+  ): Promise<boolean> {
+    const run = ++this._renderRun;
     this._dataSet = context.parameters.entityDataSet;
     //Columns retrieve
     const columns = this._dataSet.columns;
@@ -140,7 +288,7 @@ export class UniversalGanttChartComponent
       !endField ||
       !context.parameters.timeStep.raw
     )
-      return;
+      return true;
 
     try {
       const rows = await this.generateRows(
@@ -149,8 +297,9 @@ export class UniversalGanttChartComponent
         !!progressField
       );
 
-      if (!this._locale) {
-        this._locale = await this.getLocalCode(context);
+      // A newer updateView started while this one awaited: it draws instead.
+      if (run !== this._renderRun || this._destroyed) {
+        return false;
       }
       const listCellWidth = context.parameters.listCellWidth.raw
         ? `${context.parameters.listCellWidth.raw}px`
@@ -179,7 +328,9 @@ export class UniversalGanttChartComponent
       if (context.mode.allocatedHeight !== -1) {
         ganttHeight = context.mode.allocatedHeight - 15;
       } else if (context.parameters.isSubgrid.raw === "no") {
-        ganttHeight = this._container.offsetHeight - 100;
+        const measured = this._container.offsetHeight - 100;
+        // Less is our own toolbar or empty message, not room the host gives.
+        ganttHeight = measured >= MIN_MEASURED_HEIGHT ? measured : undefined;
       }
 
       //width setup
@@ -195,11 +346,15 @@ export class UniversalGanttChartComponent
       const fontSize = context.parameters.fontSize.raw || "14px";
       const extra = this.getExtraColumns(context, this._dataSet);
       const styleRules = this.getRowStyleRules(context, this._dataSet);
+      const ids = new Set(this._dataSet.sortedRecordIds);
       //create gantt
-      const gantt = React.createElement(UniversalGantt, {
+      this.draw({
         context,
         rows,
         ganttHeight,
+        maxVisibleRows: hostRowCount(this._firstPartialPage, this._hostPageSize, rows.length),
+        loadedCount: ids.size,
+        loadStatus,
         recordDisplayName,
         startDisplayName,
         endDisplayName,
@@ -214,7 +369,7 @@ export class UniversalGanttChartComponent
         isProgressing: !!progressField,
         viewMode: this._viewMode,
         includeTime: includeTime,
-        locale: this._locale,
+        locale: UI_LOCALE,
         rtl: context.userSettings.isRTL,
         crmUserTimeOffset: this._crmUserTimeOffset,
         fontSize,
@@ -231,11 +386,15 @@ export class UniversalGanttChartComponent
         configMessages: extra.messages.concat(styleRules.messages),
         extraColumnsKey: extra.ganttKey,
       });
-
-      ReactDOM.render(gantt, this._container);
+      this._shownIds = ids;
     } catch (e) {
       console.error(e);
+      if (run === this._renderRun && loadStatus !== "loading") {
+        // The rows on screen are not the full list, and nothing more is coming.
+        this.drawShown("partial");
+      }
     }
+    return run === this._renderRun && !this._destroyed;
   }
 
   /**
@@ -376,6 +535,10 @@ export class UniversalGanttChartComponent
   ): Promise<TaskNode[]> {
     const isDisabled = context.parameters.displayMode.raw === "readonly";
     const themes: EntityColorTheme[] = [];
+    if (this._metadataFailed) {
+      this._metadataFailed = false;
+      this._metadata.clear();
+    }
     const optionColum = dataset.columns.find(
       (c) => c.alias == this._displayColorOption
     );
@@ -385,7 +548,8 @@ export class UniversalGanttChartComponent
     // view is never linked as a parent.
     const recordIdsByNormalized = indexRecordIds(dataset.sortedRecordIds);
     const nodes: TaskNode[] = [];
-    for (const recordId of dataset.sortedRecordIds) {
+    // A Set: pages that overlap must not show a task twice.
+    for (const recordId of Array.from(new Set(dataset.sortedRecordIds))) {
       const record = dataset.records[recordId];
       const fields = this.readTaskFields(context, record, isProgressing);
       const theme = await this.colorThemeFor(context, record, fields, optionLogicalName, themes);
@@ -499,25 +663,7 @@ export class UniversalGanttChartComponent
     let entityColor = this._defaultEntityColor;
     //Model App
     if (context.mode.allocatedHeight === -1 && !colorText) {
-      if (optionValue) {
-        //Get by OptionSet Color
-        const result = await context.utils.getEntityMetadata(entName, [
-          optionLogicalName,
-        ]);
-        const attributes: Xrm.EntityMetadata.AttributesCollection =
-          result["Attributes"];
-        const optionMetadata = attributes.getByName(optionLogicalName);
-        entityColor =
-          optionMetadata.attributeDescriptor.OptionSet.find(
-            (o) => o.Value === +optionValue
-          )?.Color || entityColor;
-      } else {
-        //Get by Entity Color
-        const result = await context.utils.getEntityMetadata(entName, [
-          "EntityColor",
-        ]);
-        entityColor = result["EntityColor"];
-      }
+      entityColor = await this.metadataColor(context, entName, optionValue, optionLogicalName);
     } else if (colorText) {
       //Get by Text Color
       entityColor = colorText;
@@ -540,6 +686,47 @@ export class UniversalGanttChartComponent
       progressColor: progressColor,
       progressSelectedColor: progressSelectedColor,
     };
+  }
+
+  /**
+   * The colour of the record's option, or of its entity. A failed lookup costs
+   * the colour, never the chart.
+   */
+  private async metadataColor(
+    context: ComponentFramework.Context<IInputs>,
+    entName: string,
+    optionValue: string,
+    optionLogicalName: string
+  ): Promise<string> {
+    try {
+      if (!optionValue) {
+        return (await this.entityMetadata(context, entName, "EntityColor"))["EntityColor"] || this._defaultEntityColor;
+      }
+      const result = await this.entityMetadata(context, entName, optionLogicalName);
+      const attributes: Xrm.EntityMetadata.AttributesCollection = result["Attributes"];
+      const options = attributes.getByName(optionLogicalName).attributeDescriptor.OptionSet;
+      return options.find((o) => o.Value === +optionValue)?.Color || this._defaultEntityColor;
+    } catch (e) {
+      if (!this._metadataFailed) {
+        this._metadataFailed = true;
+        console.error("Gantt: reading bar colours failed; the default colour is used.", e);
+      }
+      return this._defaultEntityColor;
+    }
+  }
+
+  private entityMetadata(
+    context: ComponentFramework.Context<IInputs>,
+    entName: string,
+    attribute: string
+  ): Promise<ComponentFramework.PropertyHelper.EntityMetadata> {
+    const key = `${entName}|${attribute}`;
+    let metadata = this._metadata.get(key);
+    if (metadata === undefined) {
+      metadata = withTimeout(context.utils.getEntityMetadata(entName, [attribute]), METADATA_TIMEOUT_MS);
+      this._metadata.set(key, metadata);
+    }
+    return metadata;
   }
 
   private getTaskType(
@@ -575,26 +762,6 @@ export class UniversalGanttChartComponent
     this._viewMode = viewMode;
   }
 
-  private async getLocalCode(context: ComponentFramework.Context<IInputs>) {
-    try {
-      const languages = await context.webAPI.retrieveMultipleRecords(
-        "languagelocale",
-        `?$select=code&$filter=localeid eq ${context.userSettings.languageId}`
-      );
-      if (languages.entities.length > 0) {
-        const code = languages.entities[0].code;
-        return code;
-      }
-    } catch (e) {
-      if (isErrorDialogOptions(e)) {
-        context.navigation.openErrorDialog(e);
-      } else {
-        console.error(e);
-      }
-    }
-
-    return "en"; // English
-  }
   /**
    * It is called by the framework prior to a control receiving new data.
    * @returns an object based on nomenclature defined in manifest, expecting object[s] for property marked as “bound” or “output”
@@ -608,6 +775,8 @@ export class UniversalGanttChartComponent
    * i.e. cancelling any pending remote calls, removing listeners, etc.
    */
   public destroy(): void {
+    this._destroyed = true;
+    window.clearTimeout(this._pagingTimer);
     ReactDOM.unmountComponentAtNode(this._container);
   }
 }

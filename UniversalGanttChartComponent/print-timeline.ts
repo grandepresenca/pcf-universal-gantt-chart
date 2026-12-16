@@ -149,3 +149,8 @@ export function tickLabel(date: Date, unit: TickUnit, locale: string): string {
   }
   return date.toLocaleDateString(locale || undefined, { month: "short", year: "2-digit" });
 }
+
+/** The report's generation date with the month spelled out, e.g. "December 16, 2026". */
+export function longDate(date: Date): string {
+  return date.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+}

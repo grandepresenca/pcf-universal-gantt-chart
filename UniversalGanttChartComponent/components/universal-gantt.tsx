@@ -33,8 +33,9 @@ import { RowStyle } from "../row-styles";
 import { HierarchyRow, toggleCollapsed } from "../hierarchy";
 import { TaskNode, toPrintRows, visibleTasks } from "../task-mapping";
 import { buildPrintHtml, exportFileName } from "../print-report";
-import { tickLabel } from "../print-timeline";
+import { longDate, tickLabel } from "../print-timeline";
 import { PrintHost, printHtml } from "../print-delivery";
+import { LoadStatus, chartHeight } from "../paging";
 
 export type UniversalGanttProps = {
   context: ComponentFramework.Context<IInputs>;
@@ -52,7 +53,14 @@ export type UniversalGanttProps = {
   isProgressing: boolean;
   crmUserTimeOffset: number;
   fontSize: string;
+  /** The height the host gives the chart; absent in subgrids. */
   ganttHeight?: number;
+  /** Without a host height: rows shown before the chart scrolls inside itself. */
+  maxVisibleRows: number;
+  /** Whether every record of the view is here (ADR-011). */
+  loadStatus: LoadStatus;
+  /** Records loaded, including those without a name or dates, which have no row. */
+  loadedCount: number;
   rowHeight: number;
   headerHeight: number;
   listCellWidth: string;
@@ -123,6 +131,42 @@ function useTree(rows: readonly HierarchyRow<TaskNode>[]): {
   return { tasks, hierarchyValue };
 }
 
+/**
+ * The height for <Gantt>, or undefined when every row fits. The library's
+ * wheel handler keeps the content height it saw when it was last attached, and
+ * a new task count alone does not re-attach it: after 20 -> 500 tasks the
+ * wheel would not move. An invisible height change, made after the library
+ * has taken the new tasks, forces the re-attach.
+ */
+function useChartHeight(props: UniversalGanttProps, tasks: readonly Task[]): number | undefined {
+  const [nudge, setNudge] = React.useState(0);
+  React.useEffect(() => setNudge((current) => 1 - current), [tasks]);
+  const height = chartHeight(props.ganttHeight, props.maxVisibleRows, tasks.length, props.rowHeight);
+  return height === undefined ? undefined : height - nudge * 0.01;
+}
+
+/** The end user's notice that the list is incomplete; also printed on the report. */
+function partialNotice({
+  loadStatus,
+  context,
+  loadedCount,
+}: Pick<UniversalGanttProps, "loadStatus" | "context" | "loadedCount">): readonly string[] {
+  return loadStatus === "partial"
+    ? [context.resources.getString("Tasks_Incomplete").replace("{0}", String(loadedCount))]
+    : [];
+}
+
+/** Instead of <Gantt>, which crashes without tasks (it reads tasks[0]). */
+export function EmptyChart({
+  loading,
+  context,
+}: {
+  loading: boolean;
+  context: ComponentFramework.Context<IInputs>;
+}): React.ReactElement {
+  return <div className="Gantt-Empty">{loading ? "" : context.resources.getString("No_Records")}</div>;
+}
+
 /** The real browser, for print-delivery.ts (read at click time, not import time). */
 const browserPrintHost = (): PrintHost => ({
   document,
@@ -141,13 +185,16 @@ function usePrintReport(
   getReportTitle: () => string,
   formatDateShort: (value: Date, includeTime?: boolean) => string
 ): () => void {
-  const { context, rows, rowStyles, recordDisplayName, startDisplayName, endDisplayName, includeTime, locale } = props;
+  const { context, rows, rowStyles, recordDisplayName, startDisplayName, endDisplayName, includeTime, locale, loadStatus, loadedCount } = props;
   return React.useCallback(() => {
     const now = new Date();
     const title = getReportTitle();
     const html = buildPrintHtml({
       title,
-      generatedText: context.resources.getString("Print_Generated").replace("{0}", context.formatting.formatDateLong(now)),
+      generatedText: [
+        context.resources.getString("Print_Generated").replace("{0}", longDate(now)),
+        ...partialNotice({ loadStatus, context, loadedCount }),
+      ].join(" · "),
       fileName: exportFileName(title, now),
       columns: { task: recordDisplayName, start: startDisplayName, end: endDisplayName },
       rows: toPrintRows(rows, (date) => formatDateShort(date, includeTime), rowStyles),
@@ -161,7 +208,7 @@ function usePrintReport(
         details: e instanceof Error ? e.message : String(e),
       });
     }
-  }, [context, rows, rowStyles, getReportTitle, recordDisplayName, startDisplayName, endDisplayName, includeTime, locale, formatDateShort]);
+  }, [loadStatus, loadedCount, context, rows, rowStyles, getReportTitle, recordDisplayName, startDisplayName, endDisplayName, includeTime, locale, formatDateShort]);
 }
 
 /** Builds the GanttDisplayContext value; recomputed only when an input changes. */
@@ -213,6 +260,7 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
     rowStyles,
     configMessages,
     extraColumnsKey,
+    loadStatus,
     ...ganttProps
   } = props;
   const [view, setView] = React.useState(props.viewMode);
@@ -269,9 +317,11 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
 
   const handleOpenRecord = React.useCallback(
     async (task: Task) => {
-      const recordRef =
-        context.parameters.entityDataSet.records[task.id].getNamedReference();
-      context.parameters.entityDataSet.openDatasetItem(recordRef);
+      // While a load runs, a row on screen may have no record behind it yet.
+      const record = context.parameters.entityDataSet.records[task.id];
+      if (record) {
+        context.parameters.entityDataSet.openDatasetItem(record.getNamedReference());
+      }
     },
     [context]
   );
@@ -299,6 +349,7 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
   );
   const extraColumnsValue = useExtraColumnsValue(extraColumns, extraCellTexts);
   const { tasks, hierarchyValue } = useTree(rows);
+  const ganttHeight = useChartHeight(props, tasks);
   const handlePrint = usePrintReport(props, getReportTitle, formatDateShort);
 
   const options: StylingOption & EventOption = {
@@ -343,22 +394,29 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
           setView(viewMode);
         }}
         onPrint={handlePrint}
+        loading={loadStatus === "loading"}
       />
+      <ExtraColumnsNotice messages={partialNotice(props)} />
       <ExtraColumnsNotice messages={configMessages} />
       <GanttDisplayContext.Provider value={displayContext}>
         <ExtraColumnsContext.Provider value={extraColumnsValue}>
           <HierarchyContext.Provider value={hierarchyValue}>
             <RowStylesContext.Provider value={rowStyles}>
-              <Gantt
-                key={extraColumnsKey}
-                {...ganttProps}
-                {...options}
-                tasks={tasks}
-                viewMode={view}
-                onDoubleClick={handleOpenRecord}
-                onDateChange={handleDateChange}
-                onSelect={handleSelect}
-              />
+              {tasks.length === 0 ? (
+                <EmptyChart loading={loadStatus === "loading"} context={context} />
+              ) : (
+                <Gantt
+                  key={extraColumnsKey}
+                  {...ganttProps}
+                  {...options}
+                  ganttHeight={ganttHeight}
+                  tasks={tasks}
+                  viewMode={view}
+                  onDoubleClick={handleOpenRecord}
+                  onDateChange={handleDateChange}
+                  onSelect={handleSelect}
+                />
+              )}
             </RowStylesContext.Provider>
           </HierarchyContext.Provider>
         </ExtraColumnsContext.Provider>

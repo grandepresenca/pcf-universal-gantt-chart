@@ -153,4 +153,13 @@
   <data name="Print_Blocked" xml:space="preserve">
     <value>The print dialog could not be opened. Allow pop-ups for this site, or try another browser.</value>
   </data>
+  <data name="Loading_Records" xml:space="preserve">
+    <value>Loading records…</value>
+  </data>
+  <data name="Tasks_Incomplete" xml:space="preserve">
+    <value>The list is incomplete: {0} records loaded. Narrow the view or refresh it.</value>
+  </data>
+  <data name="No_Records" xml:space="preserve">
+    <value>There are no records to show.</value>
+  </data>
 </root>

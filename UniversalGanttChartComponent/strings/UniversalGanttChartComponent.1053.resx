@@ -118,39 +118,48 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Confirm" xml:space="preserve">
-    <value>Är du säker?</value>
+    <value>Are you sure?</value>
   </data>
   <data name="Day_Name" xml:space="preserve">
-    <value>dag</value>
+    <value>day</value>
   </data>
   <data name="Duration" xml:space="preserve">
-    <value>Varaktighet</value>
+    <value>Duration</value>
   </data>
   <data name="Duration_Metric" xml:space="preserve">
-    <value>dag(ar)</value>
+    <value>day(s)</value>
   </data>
   <data name="Half_Of_Day_Name" xml:space="preserve">
-    <value>Halva dagen</value>
+    <value>half of day</value>
   </data>
   <data name="Month_Name" xml:space="preserve">
-    <value>månad</value>
+    <value>month</value>
   </data>
   <data name="More" xml:space="preserve">
-    <value>Fler Poster</value>
+    <value>More Records</value>
   </data>
   <data name="Quarter_Of_Day_Name" xml:space="preserve">
-    <value>6 timmar</value>
+    <value>quarter of day</value>
   </data>
   <data name="Week_Name" xml:space="preserve">
-    <value>vecka</value>
+    <value>week</value>
   </data>
   <data name="Print_Report" xml:space="preserve">
-    <value>Skriv ut / PDF</value>
+    <value>Print / PDF</value>
   </data>
   <data name="Print_Generated" xml:space="preserve">
-    <value>Skapad {0}</value>
+    <value>Generated {0}</value>
   </data>
   <data name="Print_Blocked" xml:space="preserve">
-    <value>Utskriftsdialogen kunde inte öppnas. Tillåt popup-fönster för den här webbplatsen eller använd en annan webbläsare.</value>
+    <value>The print dialog could not be opened. Allow pop-ups for this site, or try another browser.</value>
+  </data>
+  <data name="Loading_Records" xml:space="preserve">
+    <value>Loading records…</value>
+  </data>
+  <data name="Tasks_Incomplete" xml:space="preserve">
+    <value>The list is incomplete: {0} records loaded. Narrow the view or refresh it.</value>
+  </data>
+  <data name="No_Records" xml:space="preserve">
+    <value>There are no records to show.</value>
   </data>
 </root>
