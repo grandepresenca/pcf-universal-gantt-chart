@@ -1,6 +1,6 @@
 import * as React from "react";
 import { ViewMode } from "gantt-task-react";
-import { IInputs } from "../generated/ManifestTypes";
+import { HostContext } from "../settings";
 
 /** The view-mode buttons, left to right, with their resource-string keys. */
 const VIEW_BUTTONS: readonly [ViewMode, string][] = [
@@ -35,7 +35,7 @@ export function PrintButton({
 }
 
 export const ViewSwitcher: React.FunctionComponent<{
-  context: ComponentFramework.Context<IInputs>;
+  context: HostContext;
   onViewChange: (viewMode: ViewMode) => void;
   /** Scrolls the timeline to today. */
   onToday: () => void;

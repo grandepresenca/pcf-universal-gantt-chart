@@ -9,7 +9,7 @@ import {
 } from "gantt-task-react";
 import { TaskListHeader } from "./task-list-header";
 import { ViewSwitcher } from "./view-switcher";
-import { IInputs } from "../generated/ManifestTypes";
+import { HostContext } from "../settings";
 import { TooltipContent } from "./gantt-tooltip";
 import { TaskListTable } from "./task-list-table";
 import {
@@ -27,7 +27,7 @@ import {
   HierarchyContextValue,
   HierarchyRowInfo,
 } from "./hierarchy-context";
-import { isErrorDialogOptions } from "../helper";
+import { getEntityName, isErrorDialogOptions } from "../helper";
 import { ExtraColumnDef, layoutColumns } from "../columns";
 import { SizedColumn, sizeColumns, totalWidthPx } from "../column-widths";
 import { ColumnResizeContext, ColumnResizeContextValue, useColumnWidths, useResizeGuide } from "./column-resize";
@@ -35,14 +35,15 @@ import { InitialPosition, useTimelinePosition } from "./use-timeline-position";
 import { buildTimeline } from "../timeline-position";
 import { RowStyle } from "../row-styles";
 import { HierarchyRow, toggleCollapsed } from "../hierarchy";
-import { TaskNode, toPrintRows, visibleTasks } from "../task-mapping";
+import { TaskNode, tasksWithBadDates, toPrintRows, visibleTasks } from "../task-mapping";
+import { ChartErrorBoundary } from "./chart-error-boundary";
 import { buildPrintHtml, exportFileName } from "../print-report";
 import { longDate, tickLabel } from "../print-timeline";
 import { PrintHost, printHtml } from "../print-delivery";
 import { LoadStatus, chartHeight } from "../paging";
 
 export type UniversalGanttProps = {
-  context: ComponentFramework.Context<IInputs>;
+  context: HostContext;
   /** Tasks in display order with depth and hasChildren (fork customization #1). */
   rows: readonly HierarchyRow<TaskNode>[];
   locale: string;
@@ -202,13 +203,23 @@ function partialNotice({
     : [];
 }
 
+/** Tells which tasks have dates that cannot be drawn as they are. */
+function badDatesNotice({ rows, context }: Pick<UniversalGanttProps, "rows" | "context">): readonly string[] {
+  const tasks = tasksWithBadDates(rows);
+  if (tasks.length === 0) {
+    return [];
+  }
+  const text = context.resources.getString("Tasks_End_Before_Start");
+  return [text.replace("{0}", String(tasks.length)).replace("{1}", () => tasks[0].name)];
+}
+
 /** Instead of <Gantt>, which crashes without tasks (it reads tasks[0]). */
 export function EmptyChart({
   loading,
   context,
 }: {
   loading: boolean;
-  context: ComponentFramework.Context<IInputs>;
+  context: HostContext;
 }): React.ReactElement {
   return <div className="Gantt-Empty">{loading ? "" : context.resources.getString("No_Records")}</div>;
 }
@@ -293,6 +304,32 @@ function useDisplayContextValue(
   );
 }
 
+/** Saves a task and reloads the view. False, so that <Gantt> undoes it, when it failed. */
+export async function saveTask(
+  context: HostContext,
+  taskId: string,
+  values: ComponentFramework.WebApi.Entity
+): Promise<boolean> {
+  let resultState = true;
+  try {
+    const dataset = context.parameters.entityDataSet;
+    const entityName = getEntityName(dataset.records[taskId], dataset);
+    if (!entityName) {
+      throw new Error(`Gantt: the table of record ${taskId} is unknown; nothing was saved.`);
+    }
+    await context.webAPI.updateRecord(entityName, taskId, values);
+  } catch (e) {
+    if (isErrorDialogOptions(e)) {
+      context.navigation.openErrorDialog(e);
+    } else {
+      console.error(e);
+    }
+    resultState = false;
+  }
+  context.parameters.entityDataSet.refresh();
+  return resultState;
+}
+
 /** <Gantt> cancels every key that reaches it, so Tab never left the chart. */
 function letTabThrough(e: React.KeyboardEvent): void {
   if (e.key === "Tab") {
@@ -322,54 +359,20 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
   const [view, setView] = React.useState(props.viewMode ?? ViewMode.Day);
   const { context } = props;
   // Events
-  const handleDateChange = async (task: Task) => {
-    const recordRef =
-      context.parameters.entityDataSet.records[task.id].getNamedReference();
-    const entityName =
-      recordRef.etn || ((recordRef as { logicalName?: string }).logicalName as string);
-    let resultState = true;
-    try {
-      await context.webAPI.updateRecord(entityName, task.id, {
-        [props.endFieldName]: new Date(
-          task.end.getTime() - props.crmUserTimeOffset * 60000
-        ),
-        [props.startFieldName]: new Date(
-          task.start.getTime() - props.crmUserTimeOffset * 60000
-        ),
-      });
-    } catch (e) {
-      if (isErrorDialogOptions(e)) {
-        context.navigation.openErrorDialog(e);
-      } else {
-        console.error(e);
-      }
-      resultState = false;
-    }
-    context.parameters.entityDataSet.refresh();
-    return resultState;
-  };
+  const handleDateChange = (task: Task) =>
+    saveTask(context, task.id, {
+      [props.endFieldName]: new Date(
+        task.end.getTime() - props.crmUserTimeOffset * 60000
+      ),
+      [props.startFieldName]: new Date(
+        task.start.getTime() - props.crmUserTimeOffset * 60000
+      ),
+    });
 
-  const handleProgressChange = async (task: Task) => {
-    const recordRef =
-      context.parameters.entityDataSet.records[task.id].getNamedReference();
-    const entityName =
-      recordRef.etn || ((recordRef as { logicalName?: string }).logicalName as string);
-    let resultState = true;
-    try {
-      await context.webAPI.updateRecord(entityName, task.id, {
-        [props.progressFieldName]: task.progress,
-      });
-    } catch (e) {
-      if (isErrorDialogOptions(e)) {
-        context.navigation.openErrorDialog(e);
-      } else {
-        console.error(e);
-      }
-      resultState = false;
-    }
-    context.parameters.entityDataSet.refresh();
-    return resultState;
-  };
+  const handleProgressChange = (task: Task) =>
+    saveTask(context, task.id, {
+      [props.progressFieldName]: task.progress,
+    });
 
   const handleOpenRecord = React.useCallback(
     async (task: Task) => {
@@ -424,6 +427,7 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
     viewKey: widthsKey,
     remountKey: extraColumnsKey,
   });
+  const badDates = React.useMemo(() => badDatesNotice({ rows, context }), [rows, context]);
   const handlePrint = usePrintReport(props, getReportTitle, formatDateShort);
 
   const options: StylingOption & EventOption = {
@@ -458,6 +462,7 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
         loading={loadStatus === "loading"}
       />
       <ExtraColumnsNotice messages={partialNotice(props)} />
+      <ExtraColumnsNotice messages={badDates} />
       <ExtraColumnsNotice messages={configMessages} />
       <GanttDisplayContext.Provider value={displayContext}>
         <ExtraColumnsContext.Provider value={listValue}>
@@ -467,17 +472,19 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
                 {tasks.length === 0 ? (
                   <EmptyChart loading={loadStatus === "loading"} context={context} />
                 ) : (
-                  <Gantt
-                    key={extraColumnsKey}
-                    {...ganttProps}
-                    {...options}
-                    ganttHeight={ganttHeight}
-                    tasks={tasks}
-                    viewMode={view}
-                    onDoubleClick={handleOpenRecord}
-                    onDateChange={handleDateChange}
-                    onSelect={handleSelect}
-                  />
+                  <ChartErrorBoundary message={context.resources.getString("Chart_Error")} resetKey={timeline}>
+                    <Gantt
+                      key={extraColumnsKey}
+                      {...ganttProps}
+                      {...options}
+                      ganttHeight={ganttHeight}
+                      tasks={tasks}
+                      viewMode={view}
+                      onDoubleClick={handleOpenRecord}
+                      onDateChange={handleDateChange}
+                      onSelect={handleSelect}
+                    />
+                  </ChartErrorBoundary>
                 )}
               </ColumnResizeContext.Provider>
             </RowStylesContext.Provider>

@@ -162,6 +162,12 @@
   <data name="Loading_Records" xml:space="preserve">
     <value>Loading records…</value>
   </data>
+  <data name="Chart_Error" xml:space="preserve">
+    <value>The chart could not be drawn. Reload the page. If it happens again, contact your administrator.</value>
+  </data>
+  <data name="Tasks_End_Before_Start" xml:space="preserve">
+    <value>{0} task(s) end before they start, such as "{1}". Their bars are drawn at the start date. Check their dates.</value>
+  </data>
   <data name="Tasks_Incomplete" xml:space="preserve">
     <value>The list is incomplete: {0} records loaded. Narrow the view or refresh it.</value>
   </data>

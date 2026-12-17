@@ -6,7 +6,8 @@ import { Task, ViewMode } from "gantt-task-react";
 import { UniversalGantt, UniversalGanttProps } from "./components/universal-gantt";
 import { generate } from "@ant-design/colors";
 import { TaskType } from "gantt-task-react/dist/types/public-types";
-import { withTimeout } from "./helper";
+import { getEntityName, withTimeout } from "./helper";
+import { HostContext, Settings, readSettings } from "./settings";
 import {
   ExtraColumnDef,
   buildCellTextMap,
@@ -17,7 +18,8 @@ import {
 } from "./columns";
 import { widthsStorageKey } from "./column-widths";
 import { HierarchyRow, indexRecordIds, resolveParentRecordId } from "./hierarchy";
-import { TaskNode, buildHierarchy, cycleWarning } from "./task-mapping";
+import { TaskNode, buildHierarchy, cycleWarning, withDrawableEnd } from "./task-mapping";
+import { ChartMessage } from "./components/chart-error-boundary";
 import { reportTitle } from "./print-report";
 import { RowStyle, RowStylesResult, buildRowStyleMap, resolveRowStyles } from "./row-styles";
 import {
@@ -48,9 +50,17 @@ const PROJECT_COLUMN = "klein_projectid";
 type DataSet = ComponentFramework.PropertyTypes.DataSet;
 type DataSetRecord = ComponentFramework.PropertyHelper.DataSetApi.EntityRecord;
 
+/** The dataset's columns, without entries that name none. */
+const columnsOf = (dataset: DataSet): DataSet["columns"] => (dataset.columns ?? []).filter((c) => !!c?.name);
+
+const isDate = (value: string): boolean => !!value && !Number.isNaN(new Date(value).getTime());
+
+/** A task without these has no row; a date that is not one would crash <Gantt>. */
+const isComplete = ({ name, start, end }: TaskFields): boolean => !!name && isDate(start) && isDate(end);
+
 /** A generated colour theme, cached per entity while building tasks. */
 interface EntityColorTheme {
-  entityLogicalName: string;
+  entityLogicalName: string | undefined;
   backgroundColor: string;
   backgroundSelectedColor: string;
   progressColor: string;
@@ -108,7 +118,6 @@ export class UniversalGanttChartComponent
   private _viewMode: ViewMode;
   private _crmUserTimeOffset: number;
   private _dataSet: DataSet;
-  private _taskTypeMap: Record<string, TaskType> | undefined;
   /** The parent-cycle warning is logged once per control instance. */
   private _cycleWarningShown = false;
   /** Last resolved extra columns and the inputs they came from. */
@@ -120,7 +129,7 @@ export class UniversalGanttChartComponent
   /** Progress of loading every page (ADR-011). */
   private _paging: PagingMemory = INITIAL_PAGING;
   private _pagingTimer: number | undefined;
-  private _context: ComponentFramework.Context<IInputs>;
+  private _context: HostContext;
   /** The host's page size before we raised it, and its first partial page. */
   private _hostPageSize: number | undefined;
   private _firstPartialPage: number | undefined;
@@ -143,7 +152,7 @@ export class UniversalGanttChartComponent
   }
 
   public init(
-    context: ComponentFramework.Context<IInputs>,
+    context: HostContext,
     notifyOutputChanged: () => void,
     state: ComponentFramework.Dictionary,
     container: HTMLDivElement
@@ -151,7 +160,7 @@ export class UniversalGanttChartComponent
     // Need to track container resize so that control could get the available width. The available height won't be provided even this is true
     context.mode.trackContainerResize(true);
     this._container = container;
-    this._viewMode = <ViewMode>context.parameters.viewMode.raw;
+    this._viewMode = readSettings(context.parameters).viewMode;
     this._crmUserTimeOffset =
       context.userSettings.getTimeZoneOffsetMinutes(new Date()) +
       new Date().getTimezoneOffset();
@@ -160,7 +169,7 @@ export class UniversalGanttChartComponent
     paging.setPageSize(MAX_RECORDS);
   }
 
-  public updateView(context: ComponentFramework.Context<IInputs>): void {
+  public updateView(context: HostContext): void {
     this._context = context;
     void this.loadAndRender(false);
   }
@@ -171,6 +180,15 @@ export class UniversalGanttChartComponent
    * until everything has arrived, so rows and the time scale move only once.
    */
   private async loadAndRender(timedOut: boolean): Promise<void> {
+    try {
+      await this.loadStep(timedOut);
+    } catch (e) {
+      console.error(e);
+      this.showFailure();
+    }
+  }
+
+  private async loadStep(timedOut: boolean): Promise<void> {
     const step = this.pagingStep(timedOut);
     if (step.status === "loading" && this.canKeepShownRows()) {
       this._renderRun++;
@@ -262,6 +280,24 @@ export class UniversalGanttChartComponent
     }
   }
 
+  /** The user must never be left with an empty space and no reason. */
+  private showFailure(): void {
+    if (this._shownProps) {
+      // The rows on screen are not the full list, and nothing more is coming.
+      this.drawShown("partial");
+    } else {
+      this.drawMessage(this._context.resources.getString("Chart_Error"));
+    }
+  }
+
+  /** A text instead of the chart. */
+  private drawMessage(text: string): void {
+    if (!this._destroyed) {
+      ReactDOM.render(React.createElement(ChartMessage, { text }), this._container);
+      this._shownProps = undefined;
+    }
+  }
+
   private draw(props: UniversalGanttProps): void {
     ReactDOM.render(React.createElement(UniversalGantt, props), this._container);
     this._shownProps = props;
@@ -272,26 +308,30 @@ export class UniversalGanttChartComponent
    * over meanwhile (or the control is gone), so this one must do nothing more.
    */
   private async updateViewAsync(
-    context: ComponentFramework.Context<IInputs>,
+    context: HostContext,
     loadStatus: LoadStatus
   ): Promise<boolean> {
     const run = ++this._renderRun;
     this._dataSet = context.parameters.entityDataSet;
     //Columns retrieve
-    const columns = this._dataSet.columns;
+    const columns = columnsOf(this._dataSet);
     const nameField = columns.find((c) => c.alias === this._displayNameStr);
     const startField = columns.find((c) => c.alias === this._scheduledStartStr);
     const endField = columns.find((c) => c.alias === this._scheduledEndStr);
     const progressField = columns.find((c) => c.alias === this._progressStr);
-    if (
-      !nameField ||
-      !startField ||
-      !endField ||
-      !context.parameters.timeStep.raw
-    )
+    if (!nameField || !startField || !endField) {
+      // While loading, the column list can be incomplete, or still empty.
+      if (!this._dataSet.loading && columns.length > 0) {
+        const missing = Object.entries({ Title: nameField, Start: startField, End: endField })
+          .filter(([, field]) => !field)
+          .map(([name]) => name);
+        this.drawMessage(`Gantt: choose a column for ${missing.join(", ")} in the control's configuration, and check that the view has it.`);
+      }
       return true;
+    }
 
     try {
+      const settings = readSettings(context.parameters);
       const rows = await this.generateRows(
         context,
         this._dataSet,
@@ -302,49 +342,25 @@ export class UniversalGanttChartComponent
       if (run !== this._renderRun || this._destroyed) {
         return false;
       }
-      const listCellWidth = context.parameters.listCellWidth.raw
-        ? `${context.parameters.listCellWidth.raw}px`
-        : "";
+      const listCellWidth = settings.listCellWidth > 0 ? `${settings.listCellWidth}px` : "";
       //header display names
-      const recordDisplayName =
-        context.parameters.customHeaderDisplayName.raw || nameField.displayName;
-      const startDisplayName =
-        context.parameters.customHeaderStartName.raw || startField.displayName;
-      const endDisplayName =
-        context.parameters.customHeaderEndName.raw || endField.displayName;
+      const recordDisplayName = settings.recordName || nameField.displayName;
+      const startDisplayName = settings.startName || startField.displayName;
+      const endDisplayName = settings.endName || endField.displayName;
       const progressFieldName = progressField ? progressField.name : "";
       const progressDisplayName =
-        context.parameters.customHeaderProgressName.raw ||
-        (progressField ? progressField.displayName : "");
+        settings.progressName || (progressField ? progressField.displayName : "");
 
       //height setup
-      const rowHeight = context.parameters.rowHeight.raw
-        ? context.parameters.rowHeight.raw
-        : 50;
-      const headerHeight = context.parameters.headerHeight.raw
-        ? context.parameters.headerHeight.raw
-        : 50;
-
       let ganttHeight: number | undefined;
       if (context.mode.allocatedHeight !== -1) {
         ganttHeight = context.mode.allocatedHeight - 15;
-      } else if (context.parameters.isSubgrid.raw === "no") {
+      } else if (!settings.isSubgrid) {
         const measured = this._container.offsetHeight - 100;
         // Less is our own toolbar or empty message, not room the host gives.
         ganttHeight = measured >= MIN_MEASURED_HEIGHT ? measured : undefined;
       }
 
-      //width setup
-      const columnWidthQuarter = context.parameters.columnWidthQuarter.raw || 0;
-      const columnWidthHalf = context.parameters.columnWidthHalf.raw || 0;
-      const columnWidthDay = context.parameters.columnWidthDay.raw || 0;
-      const columnWidthWeek = context.parameters.columnWidthWeek.raw || 0;
-      const columnWidthMonth = context.parameters.columnWidthMonth.raw || 0;
-
-      const includeTime =
-        context.parameters.displayDateFormat.raw === "datetime";
-
-      const fontSize = context.parameters.fontSize.raw || "14px";
       const extra = this.getExtraColumns(context, this._dataSet);
       const styleRules = this.getRowStyleRules(context, this._dataSet);
       const ids = new Set(this._dataSet.sortedRecordIds);
@@ -364,29 +380,29 @@ export class UniversalGanttChartComponent
         endFieldName: endField.name,
         progressFieldName: progressFieldName,
         listCellWidth: listCellWidth,
-        timeStep: context.parameters.timeStep.raw,
-        rowHeight: rowHeight,
-        headerHeight: headerHeight,
+        timeStep: settings.timeStep,
+        rowHeight: settings.rowHeight,
+        headerHeight: settings.headerHeight,
         isProgressing: !!progressField,
         viewMode: this._viewMode,
-        includeTime: includeTime,
+        includeTime: settings.includeTime,
         locale: UI_LOCALE,
         rtl: context.userSettings.isRTL,
         crmUserTimeOffset: this._crmUserTimeOffset,
-        fontSize,
-        columnWidthQuarter,
-        columnWidthHalf,
-        columnWidthDay,
-        columnWidthWeek,
-        columnWidthMonth,
+        fontSize: settings.fontSize,
+        columnWidthQuarter: settings.columnWidthQuarter,
+        columnWidthHalf: settings.columnWidthHalf,
+        columnWidthDay: settings.columnWidthDay,
+        columnWidthWeek: settings.columnWidthWeek,
+        columnWidthMonth: settings.columnWidthMonth,
         onViewChange: this.handleViewModeChange,
         getReportTitle: this.getReportTitle,
         extraColumns: extra.columns,
         extraCellTexts: this.getExtraCellTexts(this._dataSet, extra.columns),
         rowStyles: this.getRowStyles(this._dataSet, styleRules),
-        configMessages: extra.messages.concat(styleRules.messages),
+        configMessages: settings.messages.concat(extra.messages, styleRules.messages),
         extraColumnsKey: extra.ganttKey,
-        initialPosition: context.parameters.initialPosition.raw === "start" ? "start" : "today",
+        initialPosition: settings.initialPosition,
         widthsKey: this.getWidthsKey(this._dataSet),
         controlWidth: this._container.offsetWidth,
       });
@@ -394,8 +410,7 @@ export class UniversalGanttChartComponent
     } catch (e) {
       console.error(e);
       if (run === this._renderRun && loadStatus !== "loading") {
-        // The rows on screen are not the full list, and nothing more is coming.
-        this.drawShown("partial");
+        this.showFailure();
       }
     }
     return run === this._renderRun && !this._destroyed;
@@ -408,7 +423,7 @@ export class UniversalGanttChartComponent
    * Issues are logged once per change, not on every updateView.
    */
   private getExtraColumns(
-    context: ComponentFramework.Context<IInputs>,
+    context: HostContext,
     dataset: DataSet
   ): ResolvedExtraColumns {
     // While loading, the column list can be incomplete and would report false
@@ -417,13 +432,13 @@ export class UniversalGanttChartComponent
     if (dataset.loading) {
       return this._extraColumns?.result ?? NO_EXTRA_COLUMNS;
     }
-    const raw = context.parameters.extraColumns.raw;
-    const defaultWidthPx = context.parameters.listCellWidth.raw ?? 0;
-    const key = extraColumnsCacheKey(raw, dataset.columns, defaultWidthPx);
+    const { extraColumns: raw, listCellWidth: defaultWidthPx } = readSettings(context.parameters);
+    const available = columnsOf(dataset);
+    const key = extraColumnsCacheKey(raw, available, defaultWidthPx);
     if (this._extraColumns?.key === key) {
       return this._extraColumns.result;
     }
-    const { columns, issues } = resolveExtraColumns(raw, dataset.columns, {
+    const { columns, issues } = resolveExtraColumns(raw, available, {
       defaultWidthPx,
     });
     const messages = issues.map(describeIssue);
@@ -467,16 +482,17 @@ export class UniversalGanttChartComponent
    * exactly like getExtraColumns, and logged once per change.
    */
   private getRowStyleRules(
-    context: ComponentFramework.Context<IInputs>,
+    context: HostContext,
     dataset: DataSet
   ): RowStylesResult {
     if (dataset.loading) {
       return this._rowStyles?.result ?? NO_ROW_STYLE_RULES;
     }
-    const raw = context.parameters.rowStyles.raw;
-    const key = extraColumnsCacheKey(raw, dataset.columns, 0);
+    const raw = readSettings(context.parameters).rowStyles;
+    const available = columnsOf(dataset);
+    const key = extraColumnsCacheKey(raw, available, 0);
     if (this._rowStyles?.key !== key) {
-      const result = resolveRowStyles(raw, dataset.columns);
+      const result = resolveRowStyles(raw, available);
       result.messages.forEach((message) => console.warn(message));
       this._rowStyles = { key, result };
     }
@@ -511,7 +527,7 @@ export class UniversalGanttChartComponent
    * still each shown once; the cycle is logged once per control instance.
    */
   private async generateRows(
-    context: ComponentFramework.Context<IInputs>,
+    context: HostContext,
     dataset: ComponentFramework.PropertyTypes.DataSet,
     isProgressing: boolean
   ): Promise<readonly HierarchyRow<TaskNode>[]> {
@@ -533,17 +549,17 @@ export class UniversalGanttChartComponent
    * index.characterization.test.ts).
    */
   private async generateTaskNodes(
-    context: ComponentFramework.Context<IInputs>,
+    context: HostContext,
     dataset: ComponentFramework.PropertyTypes.DataSet,
     isProgressing: boolean
   ): Promise<TaskNode[]> {
-    const isDisabled = context.parameters.displayMode.raw === "readonly";
+    const settings = readSettings(context.parameters);
     const themes: EntityColorTheme[] = [];
     if (this._metadataFailed) {
       this._metadataFailed = false;
       this._metadata.clear();
     }
-    const optionColum = dataset.columns.find(
+    const optionColum = columnsOf(dataset).find(
       (c) => c.alias == this._displayColorOption
     );
     const optionLogicalName = optionColum ? optionColum.name : "";
@@ -552,23 +568,43 @@ export class UniversalGanttChartComponent
     // view is never linked as a parent.
     const recordIdsByNormalized = indexRecordIds(dataset.sortedRecordIds);
     const nodes: TaskNode[] = [];
+    const failures: unknown[] = [];
     // A Set: pages that overlap must not show a task twice.
     for (const recordId of Array.from(new Set(dataset.sortedRecordIds))) {
-      const record = dataset.records[recordId];
-      const fields = this.readTaskFields(context, record, isProgressing);
-      const theme = await this.colorThemeFor(context, record, fields, optionLogicalName, themes);
-      if (!fields.name || !fields.start || !fields.end) continue;
-      const parentId =
-        resolveParentRecordId(fields.parentValue, recordIdsByNormalized) ?? null;
-      const task = this.buildTask(record, fields, theme, isDisabled);
-      nodes.push({ id: task.id, parentId, task });
+      const record: DataSetRecord | undefined = dataset.records[recordId];
+      // The host may list an id before its record has arrived.
+      if (!record) continue;
+      try {
+        const fields = this.readTaskFields(settings, record, isProgressing);
+        const entName = getEntityName(record, dataset);
+        const theme = await this.colorThemeFor(context, settings, entName, fields, optionLogicalName, themes);
+        if (!isComplete(fields)) continue;
+        const parentId =
+          resolveParentRecordId(fields.parentValue, recordIdsByNormalized) ?? null;
+        const task = withDrawableEnd(this.buildTask(record, fields, theme, settings.readOnly));
+        nodes.push({ id: task.id, parentId, task });
+      } catch (e) {
+        failures.push(e);
+      }
     }
+    this.reportFailures(failures, nodes.length);
     return nodes;
+  }
+
+  /** One bad record costs its row, not the chart; with no row left, it is a failure. */
+  private reportFailures(failures: readonly unknown[], rowCount: number): void {
+    if (failures.length === 0) {
+      return;
+    }
+    if (rowCount === 0) {
+      throw failures[0];
+    }
+    console.error(`Gantt: ${failures.length} record(s) could not be read and are not shown.`, failures[0]);
   }
 
   /** The values generateTaskNodes needs from one record. */
   private readTaskFields(
-    context: ComponentFramework.Context<IInputs>,
+    settings: Settings,
     record: DataSetRecord,
     isProgressing: boolean
   ): TaskFields {
@@ -577,11 +613,9 @@ export class UniversalGanttChartComponent
       start: <string>record.getValue(this._scheduledStartStr),
       end: <string>record.getValue(this._scheduledEndStr),
       progress: isProgressing ? Number(record.getValue(this._progressStr)) : 0,
-      // Resolved here, before the theme and outside buildTask's try: a bad
-      // taskTypeMapping throws before any metadata call, as it always has.
       taskType: this.getTaskType(
         <string>record.getValue(this._taskTypeOption),
-        context.parameters.taskTypeMapping.raw
+        settings.taskTypes
       ),
       parentValue: record.getValue(this._parentRecordStr),
       colorText: <string>record.getValue(this._displayColorText),
@@ -595,15 +629,13 @@ export class UniversalGanttChartComponent
    * always gets a freshly generated theme, which is appended to `themes`.
    */
   private async colorThemeFor(
-    context: ComponentFramework.Context<IInputs>,
-    record: DataSetRecord,
+    context: HostContext,
+    settings: Settings,
+    entName: string | undefined,
     fields: TaskFields,
     optionLogicalName: string,
     themes: EntityColorTheme[]
   ): Promise<EntityColorTheme> {
-    const entRef = record.getNamedReference();
-    const entName = entRef.etn || ((entRef as { logicalName?: string }).logicalName as string);
-
     let entityColorTheme = themes.find(
       (e) => e.entityLogicalName === entName
     );
@@ -611,6 +643,7 @@ export class UniversalGanttChartComponent
     if (!entityColorTheme || fields.colorText || optionLogicalName) {
       entityColorTheme = await this.generateColorTheme(
         context,
+        settings,
         entName,
         fields.colorText,
         fields.optionValue,
@@ -658,15 +691,16 @@ export class UniversalGanttChartComponent
   }
 
   private async generateColorTheme(
-    context: ComponentFramework.Context<IInputs>,
-    entName: string,
+    context: HostContext,
+    settings: Settings,
+    entName: string | undefined,
     colorText: string,
     optionValue: string,
     optionLogicalName: string
   ) {
     let entityColor = this._defaultEntityColor;
     //Model App
-    if (context.mode.allocatedHeight === -1 && !colorText) {
+    if (context.mode.allocatedHeight === -1 && !colorText && entName) {
       entityColor = await this.metadataColor(context, entName, optionValue, optionLogicalName);
     } else if (colorText) {
       //Get by Text Color
@@ -674,14 +708,10 @@ export class UniversalGanttChartComponent
     }
 
     const colors = generate(entityColor);
-    const backgroundColor =
-      context.parameters.customBackgroundColor.raw || colors[2];
-    const backgroundSelectedColor =
-      context.parameters.customBackgroundSelectedColor.raw || colors[3];
-    const progressColor =
-      context.parameters.customProgressColor.raw || colors[4];
-    const progressSelectedColor =
-      context.parameters.customProgressSelectedColor.raw || colors[5];
+    const backgroundColor = settings.backgroundColor || colors[2];
+    const backgroundSelectedColor = settings.backgroundSelectedColor || colors[3];
+    const progressColor = settings.progressColor || colors[4];
+    const progressSelectedColor = settings.progressSelectedColor || colors[5];
 
     return {
       entityLogicalName: entName,
@@ -697,7 +727,7 @@ export class UniversalGanttChartComponent
    * the colour, never the chart.
    */
   private async metadataColor(
-    context: ComponentFramework.Context<IInputs>,
+    context: HostContext,
     entName: string,
     optionValue: string,
     optionLogicalName: string
@@ -720,7 +750,7 @@ export class UniversalGanttChartComponent
   }
 
   private entityMetadata(
-    context: ComponentFramework.Context<IInputs>,
+    context: HostContext,
     entName: string,
     attribute: string
   ): Promise<ComponentFramework.PropertyHelper.EntityMetadata> {
@@ -733,18 +763,8 @@ export class UniversalGanttChartComponent
     return metadata;
   }
 
-  private getTaskType(
-    taskTypeOption: string,
-    taskTypeMapping: string | null
-  ): TaskType {
-    let taskType: TaskType = this._defaultTaskType;
-    if (taskTypeOption && taskTypeMapping) {
-      if (!this._taskTypeMap) {
-        this._taskTypeMap = JSON.parse(taskTypeMapping) as Record<string, TaskType>;
-      }
-      taskType = <TaskType>this._taskTypeMap[taskTypeOption];
-    }
-    return taskType;
+  private getTaskType(taskTypeOption: string, taskTypes: Settings["taskTypes"]): TaskType {
+    return taskTypeOption ? taskTypes[taskTypeOption] : this._defaultTaskType;
   }
 
   /**
@@ -755,9 +775,9 @@ export class UniversalGanttChartComponent
    */
   private getReportTitle(): string {
     const dataset = this._dataSet;
-    const hasProject = dataset.columns.some((c) => c.name === PROJECT_COLUMN);
+    const hasProject = columnsOf(dataset).some((c) => c.name === PROJECT_COLUMN);
     const names = dataset.sortedRecordIds.map((id) =>
-      hasProject ? dataset.records[id].getFormattedValue(PROJECT_COLUMN) || null : null
+      hasProject ? dataset.records[id]?.getFormattedValue(PROJECT_COLUMN) || null : null
     );
     return reportTitle(names, dataset.getTitle());
   }

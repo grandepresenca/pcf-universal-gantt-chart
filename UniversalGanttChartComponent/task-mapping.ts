@@ -21,6 +21,35 @@ export interface TaskNode extends HierNode {
   readonly task: Task;
 }
 
+/** A task whose recorded end is before its start, with an end <Gantt> can draw. */
+interface TaskWithRecordedEnd extends Task {
+  readonly recordedEnd?: Date;
+}
+
+/**
+ * <Gantt> works out its columns from the end dates, so a task that ends before
+ * it starts may lie outside them, and then the whole chart fails. Its bar is
+ * drawn at the start instead, and cannot be dragged: that would save the end
+ * that was made up here.
+ */
+export function withDrawableEnd(task: Task): Task {
+  if (task.end.getTime() >= task.start.getTime()) {
+    return task;
+  }
+  const drawable: TaskWithRecordedEnd = { ...task, end: task.start, isDisabled: true, recordedEnd: task.end };
+  return drawable;
+}
+
+/** The end to show in texts: the record's, whatever the bar does. */
+export function recordedEnd(task: Task): Date {
+  return (task as TaskWithRecordedEnd).recordedEnd ?? task.end;
+}
+
+/** The tasks that end before they start. */
+export function tasksWithBadDates(rows: readonly HierarchyRow<TaskNode>[]): Task[] {
+  return rows.map((row) => row.node.task).filter((task) => recordedEnd(task) !== task.end);
+}
+
 /** The ordered rows for the list and bars, plus the ids on parent cycles. */
 export interface Hierarchy {
   readonly rows: readonly HierarchyRow<TaskNode>[];
@@ -76,7 +105,7 @@ export function toPrintRows(
       kind: t.type === "milestone" || t.type === "project" ? t.type : "task",
       color: t.styles?.backgroundColor ?? null,
       startText: formatDate(t.start),
-      endText: formatDate(t.end),
+      endText: formatDate(recordedEnd(t)),
       highlight: rowStyles.get(t.id),
     };
   });

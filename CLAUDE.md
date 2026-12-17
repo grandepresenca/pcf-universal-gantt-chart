@@ -85,7 +85,8 @@ A task is done only when, checked by running the commands:
 2. `npm run build` exits 0 (no OpenSSL flag).
 3. `npm run lint` exits 0.
 4. `npm run typecheck` exits 0.
-5. `npm test` passes; new/changed logic has tests.
+5. `npm test` passes; new/changed logic has tests. Anything the host gives us
+   is also tested absent and empty: properties, records, references.
 6. The diff was read; it contains only what the task needs (no drive-by edits).
 7. No `any`, `@ts-ignore`, or `eslint-disable` added to force a pass. If a rule
    genuinely must be relaxed, STOP and ask.

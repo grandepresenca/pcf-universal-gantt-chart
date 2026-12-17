@@ -78,6 +78,9 @@ export class TimelineKeeper {
       return;
     }
     scroll.bar.addEventListener("scroll", this.handleScroll);
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
     // The bar: the control or the list got another width, or was hidden until
     // now. Its content: <Gantt> has drawn the new timeline.
     this._observer = new ResizeObserver(() => this.settle());

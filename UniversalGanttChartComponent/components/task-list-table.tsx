@@ -7,6 +7,7 @@ import { ExtraColumnDef, columnAlignment } from "../columns";
 import { useRowStylesContext } from "./row-styles-context";
 import { expanderSymbol, indentPx } from "../list-layout";
 import { RowStyle } from "../row-styles";
+import { recordedEnd } from "../task-mapping";
 
 /** Props gantt-task-react passes to a custom TaskListTable. */
 export interface TaskListTableProps {
@@ -177,7 +178,7 @@ function ListCells({ task }: { task: Task }): React.ReactElement {
           case "start":
             return <DateCell key={key} rowWidth={width} text={formatDateShort(task.start, includeTime)} />;
           case "end":
-            return <DateCell key={key} rowWidth={width} text={formatDateShort(task.end, includeTime)} />;
+            return <DateCell key={key} rowWidth={width} text={formatDateShort(recordedEnd(task), includeTime)} />;
           case "extra":
             return <ExtraCell key={key} column={item.column} width={width} text={texts?.[item.textIndex] ?? ""} />;
         }

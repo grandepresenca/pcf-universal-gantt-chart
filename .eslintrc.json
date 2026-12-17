@@ -31,5 +31,34 @@
     // TODO: promote complexity/max-lines-per-function to "error" after index.ts is refactored (generateTasks to be refactored with the hierarchy feature).
     "complexity": ["warn", 10],
     "max-lines-per-function": ["warn", { "max": 40, "skipBlankLines": true, "skipComments": true }]
-  }
+  },
+  "overrides": [
+    {
+      // Only settings.ts reads context.parameters; the dataset is the exception.
+      "files": ["UniversalGanttChartComponent/**/*.{ts,tsx}"],
+      "excludedFiles": ["**/settings.ts", "**/*.test.ts", "**/*.test.tsx"],
+      "rules": {
+        "@typescript-eslint/no-non-null-assertion": "error",
+        "no-restricted-syntax": [
+          "error",
+          {
+            "selector": ":matches(MemberExpression[object.property.name='parameters'], MemberExpression[object.name='parameters']):not([computed=false][property.name='entityDataSet'])",
+            "message": "Read the maker's properties with readSettings (settings.ts): a property can be absent, and then .raw throws."
+          },
+          {
+            "selector": "VariableDeclarator[init.property.name='parameters']",
+            "message": "Read the maker's properties with readSettings (settings.ts): a property can be absent, and then .raw throws."
+          },
+          {
+            "selector": "TSQualifiedName[left.name='ComponentFramework'][right.name='Context']",
+            "message": "Use HostContext (settings.ts): there a property can be absent, so TypeScript rejects unsafe reads."
+          },
+          {
+            "selector": ":matches(TSAsExpression, TSTypeAssertion) TSTypeReference[typeName.name='IInputs']",
+            "message": "Do not cast to IInputs: it says that every property is there. Use HostContext (settings.ts)."
+          }
+        ]
+      }
+    }
+  ]
 }

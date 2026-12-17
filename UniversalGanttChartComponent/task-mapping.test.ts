@@ -1,7 +1,16 @@
 // task-mapping.test.ts — the display pipeline and the cycle warning.
 
 import { Task } from "gantt-task-react";
-import { TaskNode, buildHierarchy, cycleWarning, toPrintRows, visibleTasks } from "./task-mapping";
+import {
+  TaskNode,
+  buildHierarchy,
+  cycleWarning,
+  recordedEnd,
+  tasksWithBadDates,
+  toPrintRows,
+  visibleTasks,
+  withDrawableEnd,
+} from "./task-mapping";
 
 const node = (id: string, parentId: string | null, iso: string, endIso: string = iso): TaskNode => {
   const task: Task = { id, name: id, start: new Date(iso), end: new Date(endIso), progress: 0, type: "task" };
@@ -162,5 +171,30 @@ describe("toPrintRows", () => {
     const style = { bold: true, background: "#FFF4CE" };
     const rows = toPrintRows(tree, () => "", new Map([["c", style]]));
     expect(rows.map((r) => r.highlight)).toEqual([undefined, style, undefined]);
+  });
+});
+
+describe("a task that ends before it starts", () => {
+  const { task: fine } = node("fine", null, "2026-02-01", "2026-02-01");
+  const { task: bad } = node("bad", null, "2026-02-01", "2025-12-31");
+  const drawn = withDrawableEnd(bad);
+
+  test("is drawn at its start and cannot be dragged, so the made-up end is never saved", () => {
+    expect(drawn).toMatchObject({ id: "bad", start: bad.start, end: bad.start, isDisabled: true });
+    expect(withDrawableEnd(fine)).toBe(fine);
+  });
+
+  test("still shows its recorded end, on paper too", () => {
+    expect(recordedEnd(drawn)).toEqual(bad.end);
+    expect(recordedEnd(fine)).toBe(fine.end);
+    const { rows } = buildHierarchy([{ id: "bad", parentId: null, task: drawn }]);
+    expect(toPrintRows(rows, (d) => d.toISOString().slice(0, 10), new Map())[0]).toMatchObject({
+      startText: "2026-02-01", endText: "2025-12-31", end: bad.start,
+    });
+  });
+
+  test("is found for the notice", () => {
+    const { rows } = buildHierarchy([fine, drawn].map((task) => ({ id: task.id, parentId: null, task })));
+    expect(tasksWithBadDates(rows).map((t) => t.id)).toEqual(["bad"]);
   });
 });

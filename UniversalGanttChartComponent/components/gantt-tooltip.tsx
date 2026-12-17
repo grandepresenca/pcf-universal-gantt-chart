@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Task } from "gantt-task-react";
 import { useGanttDisplayContext } from "./gantt-display-context";
+import { recordedEnd } from "../task-mapping";
 
 /** Props gantt-task-react passes to a custom TooltipContent. */
 export interface TooltipContentProps {
@@ -30,6 +31,7 @@ export function TooltipContent({
 }: TooltipContentProps): React.ReactElement {
   const display = useGanttDisplayContext();
   const { formatDateShort, includeTime } = display;
+  const end = recordedEnd(task);
   const style = {
     fontSize,
     fontFamily,
@@ -48,9 +50,9 @@ export function TooltipContent({
         task.start,
         includeTime
       )}`}</TooltipParagraph>
-      <TooltipParagraph fontSize={fontSize}>{`${display.endDisplayName}: ${formatDateShort(task.end, includeTime)}`}</TooltipParagraph>
+      <TooltipParagraph fontSize={fontSize}>{`${display.endDisplayName}: ${formatDateShort(end, includeTime)}`}</TooltipParagraph>
       <TooltipParagraph fontSize={fontSize}>{`${display.durationDisplayName}: ${~~(
-        (task.end.getTime() - task.start.getTime()) /
+        (end.getTime() - task.start.getTime()) /
         (1000 * 60 * 60 * 24)
       )} ${display.metricDisplayName}`}</TooltipParagraph>
       <TooltipParagraph fontSize={fontSize}>

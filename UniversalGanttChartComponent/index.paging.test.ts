@@ -2,7 +2,10 @@
 // what it asks the host for and what it draws. The decisions themselves are
 // tested in paging.test.ts; here ReactDOM.render is replaced to see the props.
 
+import { readFileSync } from "fs";
+import { join } from "path";
 import * as ReactDOM from "react-dom";
+import { renderToStaticMarkup } from "react-dom/server";
 import { IInputs } from "./generated/ManifestTypes";
 import { UniversalGanttChartComponent } from "./index";
 import { UniversalGanttProps } from "./components/universal-gantt";
@@ -20,18 +23,21 @@ const settle = async () => {
   for (let i = 0; i < 1000; i++) await Promise.resolve();
 };
 
-function setUp(total: number, firstPage: number, options: { undatedFirst?: boolean; isSubgrid?: string; initialPosition?: string | null; offsetHeight?: number } = {}) {
+function setUp(total: number, firstPage: number, options: { undatedFirst?: boolean; isSubgrid?: string; initialPosition?: string | null; offsetHeight?: number; absent?: readonly string[] | "all"; missingRecord?: boolean; startTime?: string; columns?: readonly string[] } = {}) {
   const ids = Array.from({ length: total }, (_, i) => `t${i}`);
   const records = Object.fromEntries(
     ids.map((id, i) => {
-      const values: Record<string, unknown> = { title: id, startTime: options.undatedFirst && i === 0 ? null : "2026-01-05T08:00:00Z", endTime: "2026-01-06T08:00:00Z" };
+      const values: Record<string, unknown> = { title: id, startTime: options.undatedFirst && i === 0 ? null : options.startTime ?? "2026-01-05T08:00:00Z", endTime: "2026-01-06T08:00:00Z" };
       return [id, { getRecordId: () => id, getValue: (a: string) => values[a] ?? null, getNamedReference: () => ({ etn: "task" }) }];
     })
   );
+  if (options.missingRecord) {
+    delete records.t0;
+  }
   const calls: string[] = [];
   const host = { start: 0, count: firstPage, loading: false, metadata: () => Promise.resolve({ EntityColor: "#2975B2" }) };
   const entityDataSet = {
-    columns: ["title", "startTime", "endTime"].map((alias) => ({ alias, name: alias, displayName: alias })),
+    columns: (options.columns ?? ["title", "startTime", "endTime"]).map((alias) => ({ alias, name: alias, displayName: alias })),
     records,
     get loading() { return host.loading; },
     get sortedRecordIds() { return ids.slice(host.start, host.start + host.count); },
@@ -49,8 +55,11 @@ function setUp(total: number, firstPage: number, options: { undatedFirst?: boole
   const raw: Record<string, unknown> = { viewMode: "Day", isSubgrid: options.isSubgrid ?? "yes", initialPosition: options.initialPosition ?? null, timeStep: 1, taskTypeMapping: "{}" };
   const context = {
     parameters: new Proxy({ entityDataSet } as Record<string, unknown>, {
-      get: (target, key: string) => target[key] ?? { raw: raw[key] ?? null },
+      get: (target, key: string) =>
+        target[key] ?? (options.absent === "all" || options.absent?.includes(key) ? undefined : { raw: raw[key] ?? null }),
     }),
+    resources: { getString: (key: string) => `[${key}]` },
+    formatting: { formatDateShort: (date: Date) => date.toISOString() },
     mode: { allocatedHeight: -1, trackContainerResize: () => undefined },
     userSettings: { getTimeZoneOffsetMinutes: () => 0, isRTL: false, languageId: 1033 },
     utils: { getEntityMetadata: () => host.metadata() },
@@ -70,7 +79,7 @@ function setUp(total: number, firstPage: number, options: { undatedFirst?: boole
     host.count = count;
     await update();
   };
-  return { control, host, calls, update, answer };
+  return { control, host, records, calls, update, answer };
 }
 
 const original = global.window;
@@ -283,3 +292,114 @@ test.each([[null, "today"], ["today", "today"], ["start", "start"]])(
     expect((render.mock.calls[0][0] as { props: UniversalGanttProps }).props.initialPosition).toBe(expected);
   }
 );
+
+// Dynamics does not send a property that the form was saved without, such as
+// one that a newer version of the control added (broke build 0.1.12).
+const PROPERTIES = Array.from(
+  readFileSync(join(__dirname, "ControlManifest.Input.xml"), "utf8").matchAll(/<property name="(\w+)"/g),
+  (match) => match[1]
+);
+test.each([...PROPERTIES.map((name) => [name, [name]] as const), ["every property", "all"] as const])(
+  "the chart is drawn when the host does not send %s",
+  async (_name, absent) => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const { update } = setUp(5, 5, { absent });
+      await update();
+      expect(error.mock.calls).toEqual([]);
+      expect(draws().map((draw) => draw.slice(0, 2))).toEqual([[5, "complete"]]);
+      // The real components too, not only what they are given.
+      const html = renderToStaticMarkup(render.mock.calls[0][0] as React.ReactElement);
+      expect(error.mock.calls).toEqual([]);
+      expect(html).toContain("[Today]");
+      expect(html).toContain("Gantt-Table_Header");
+    } finally {
+      error.mockRestore();
+    }
+  }
+);
+
+test("a record that has not arrived, or a date that is not one, costs its row and not the chart", async () => {
+  const missing = setUp(5, 5, { missingRecord: true });
+  await missing.update();
+  expect(draws().pop()).toEqual([4, "complete", 5]);
+  const undated = setUp(5, 5, { startTime: "not a date" });
+  await undated.update();
+  expect(draws().pop()).toEqual([0, "complete", 5]);
+});
+
+/** The text shown instead of the chart, or null when the chart was drawn. */
+const messageShown = () => {
+  const calls = render.mock.calls;
+  const { props } = calls[calls.length - 1][0] as { props: { text?: string } };
+  return props.text ?? null;
+};
+
+test("a required column that is not chosen is named, instead of an empty control", async () => {
+  const { host, update } = setUp(5, 5, { columns: ["title", "progress"] });
+  host.loading = true;
+  await update();
+  expect(render).not.toHaveBeenCalled();
+  host.loading = false;
+  await update();
+  expect(messageShown()).toContain("choose a column for Start, End");
+});
+
+test("columns that have not arrived are no mistake of the maker", async () => {
+  const { update } = setUp(5, 5, { columns: [] });
+  await update();
+  expect(render).not.toHaveBeenCalled();
+});
+
+describe("failures that nobody foresaw", () => {
+  let error: jest.SpyInstance;
+  beforeEach(() => {
+    error = jest.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+  afterEach(() => error.mockRestore());
+  const boom = () => {
+    throw new Error("boom");
+  };
+
+  test("a record that cannot be read costs its row only", async () => {
+    const { records, update } = setUp(5, 5);
+    records.t1.getValue = boom;
+    await update();
+    expect(draws()).toEqual([[4, "complete", 5]]);
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  test("when nothing can be read the user is told, and the next good data is drawn", async () => {
+    const { records, update } = setUp(1, 1);
+    const { getValue } = records.t0;
+    records.t0.getValue = boom;
+    await update();
+    expect(messageShown()).toBe("[Chart_Error]");
+    records.t0.getValue = getValue;
+    await update();
+    expect(messageShown()).toBeNull();
+  });
+
+  test("a chart on screen stays there, marked as incomplete", async () => {
+    const { records, update } = setUp(1, 1);
+    await update();
+    records.t0.getValue = boom;
+    await update();
+    expect(draws().pop()).toEqual([1, "partial", 1]);
+  });
+
+  test("an error before drawing starts is told too", async () => {
+    const { host, update } = setUp(1, 1);
+    Object.defineProperty(host, "loading", { get: boom });
+    await update();
+    expect(messageShown()).toBe("[Chart_Error]");
+  });
+
+  test("nothing is drawn after the control is gone", async () => {
+    const { control, records, update } = setUp(1, 1);
+    records.t0.getValue = boom;
+    control.destroy();
+    await update();
+    expect(render).not.toHaveBeenCalled();
+  });
+});

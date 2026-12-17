@@ -53,6 +53,9 @@ module.exports = {
     "./UniversalGanttChartComponent/timeline-keeper.ts": {
       branches: 90, functions: 100, lines: 95, statements: 95,
     },
+    "./UniversalGanttChartComponent/settings.ts": {
+      branches: 100, functions: 100, lines: 100, statements: 100,
+    },
     "./UniversalGanttChartComponent/wbs.ts": {
       branches: 100, functions: 100, lines: 100, statements: 100,
     },

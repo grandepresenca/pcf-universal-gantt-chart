@@ -239,7 +239,7 @@ function resolveLabel(label: string | undefined, column: AvailableColumn): strin
   if (configured !== "") {
     return configured;
   }
-  const displayName = column.displayName.trim();
+  const displayName = (column.displayName ?? "").trim();
   return displayName !== "" ? displayName : column.name;
 }
 

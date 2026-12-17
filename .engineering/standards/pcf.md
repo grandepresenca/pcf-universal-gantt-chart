@@ -50,6 +50,19 @@ The control lifecycle is `init` → `updateView` (many times) → `getOutputs`
   read as a string, or a `Date.All` mishandled for time zones, is a latent bug.
 - `usage="input"` vs `bound`, `required` true/false — declare honestly;
   `required="false"` means you must handle its absence in code.
+- **A property can be missing altogether, not just empty.** A form configured
+  before the property existed does not send it, so
+  `context.parameters.x` is `undefined` and `.raw` throws, although the
+  generated `IInputs` says it is always there and the manifest has a default.
+  This broke build 0.1.12 on import. Read properties only through
+  `readSettings` (`settings.ts`), which gives an absent or empty property the
+  manifest's default, and type the context as `HostContext`, where every
+  property is optional. The gate checks it: TypeScript and ESLint reject other
+  reads, and the tests draw the chart with each property absent, taking the
+  list from the manifest, so a new property is covered without a new test.
+- **Never leave the user with an empty control.** One bad record costs its
+  row, an error while drawing shows a message (`ChartErrorBoundary`,
+  `showFailure`), and a required column that is not chosen is named.
 - Before bumping, read the current control version from
   `ControlManifest.Input.xml` and the solution version from `Solution.xml` —
   never assume from memory or a prompt. (A task prompt has given the wrong
