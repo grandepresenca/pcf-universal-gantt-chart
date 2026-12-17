@@ -102,7 +102,3 @@
   display: flex;
 }
 
-/* Extra columns: number, currency and date values are right-aligned. */
-.Gantt-Task-List_Cell__Right {
-  text-align: right;
-}

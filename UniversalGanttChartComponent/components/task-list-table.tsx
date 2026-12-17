@@ -3,7 +3,7 @@ import { Task } from "gantt-task-react";
 import { useGanttDisplayContext } from "./gantt-display-context";
 import { useExtraColumnsContext } from "./extra-columns-context";
 import { HierarchyRowInfo, useHierarchyContext } from "./hierarchy-context";
-import { ExtraColumnDef, isRightAlignedKind } from "../columns";
+import { ExtraColumnDef, columnAlignment } from "../columns";
 import { useRowStylesContext } from "./row-styles-context";
 import { expanderSymbol, indentPx } from "../list-layout";
 import { RowStyle } from "../row-styles";
@@ -146,19 +146,17 @@ function ExtraCell({
   text: string;
 }): React.ReactElement {
   const width = `${column.widthPx}px`;
-  const rightAligned = isRightAlignedKind(column.kind);
+  const align = columnAlignment(column.kind);
   // The non-breaking space pads the aligned edge without changing the width.
   return (
     <div
-      className={
-        rightAligned
-          ? "Gantt-Task-List_Cell Gantt-Task-List_Cell__Right"
-          : "Gantt-Task-List_Cell"
-      }
-      style={{ minWidth: width, maxWidth: width }}
+      className="Gantt-Task-List_Cell"
+      style={{ minWidth: width, maxWidth: width, textAlign: align }}
       title={text}
     >
-      {rightAligned ? <>{text}&nbsp;</> : <>&nbsp;{text}</>}
+      {align === "left" && <>&nbsp;</>}
+      {text}
+      {align === "right" && <>&nbsp;</>}
     </div>
   );
 }

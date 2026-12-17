@@ -372,9 +372,12 @@ export function readCellTexts(
   return columns.map((column) => record.getFormattedValue(column.name) ?? "");
 }
 
-/** Number-like kinds are right-aligned in the list; everything else is left-aligned. */
-export function isRightAlignedKind(kind: ExtraColumnKind): boolean {
-  return kind === "number" || kind === "currency" || kind === "date";
+/** Every numeric kind is centred, so its values don't touch the next column. */
+export function columnAlignment(kind: ExtraColumnKind): "left" | "center" | "right" {
+  if (kind === "number" || kind === "currency") {
+    return "center";
+  }
+  return kind === "date" ? "right" : "left";
 }
 
 /**

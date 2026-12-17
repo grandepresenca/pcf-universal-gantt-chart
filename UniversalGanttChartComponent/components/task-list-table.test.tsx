@@ -234,3 +234,23 @@ describe("sameList — when the list may skip a re-render", () => {
     expect(sameList(props, { ...props, ...change })).toBe(false);
   });
 });
+
+test("a numeric column is centred, in its cells and its header; a text column stays left", () => {
+  const column = (name: string, kind: ExtraColumnDef["kind"]): ExtraColumnDef => ({ name, label: name.toUpperCase(), widthPx: 90, kind });
+  const extra: ExtraColumnsContextValue = {
+    layout: layoutColumns([column("pct", "number"), column("wbs", "text")]),
+    cellTexts: new Map([["c", ["42", "1.2"]]]),
+  };
+  const row = rowOf(render([["c", { depth: 0, hasChildren: false }]], { extra }), "c");
+  expect(row).toContain('style="min-width:90px;max-width:90px;text-align:center" title="42">42</div>');
+  expect(row).toContain('style="min-width:90px;max-width:90px;text-align:left" title="1.2">\u00a01.2</div>');
+  const header = renderToStaticMarkup(
+    <GanttDisplayContext.Provider value={DISPLAY}>
+      <ExtraColumnsContext.Provider value={extra}>
+        <TaskListHeader headerHeight={50} rowWidth="155px" fontFamily="f" fontSize="14px" />
+      </ExtraColumnsContext.Provider>
+    </GanttDisplayContext.Provider>
+  );
+  expect(header).toContain('text-align:center" title="PCT">PCT</div>');
+  expect(header).toContain('max-width:90px" title="WBS">\u00a0WBS</div>');
+});

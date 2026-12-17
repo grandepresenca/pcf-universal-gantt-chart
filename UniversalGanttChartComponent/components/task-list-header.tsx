@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useGanttDisplayContext } from "./gantt-display-context";
 import { useExtraColumnsContext } from "./extra-columns-context";
-import { ExtraColumnDef } from "../columns";
+import { ExtraColumnDef, columnAlignment } from "../columns";
 
 /** Props gantt-task-react passes to a custom TaskListHeader. */
 export interface TaskListHeaderProps {
@@ -51,13 +51,15 @@ function HeaderCell({
 /** An extra column's header; a long label truncates instead of widening it. */
 function ExtraHeaderCell({ column }: { column: ExtraColumnDef }): React.ReactElement {
   const width = `${column.widthPx}px`;
+  const centered = columnAlignment(column.kind) === "center";
   return (
     <div
       className="Gantt-Table_Header-Item Gantt-Table_Header-Item__Extra"
-      style={{ minWidth: width, maxWidth: width }}
+      style={{ minWidth: width, maxWidth: width, textAlign: centered ? "center" : undefined }}
       title={column.label}
     >
-      &nbsp;{column.label}
+      {!centered && <>&nbsp;</>}
+      {column.label}
     </div>
   );
 }

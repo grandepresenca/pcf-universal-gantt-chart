@@ -15,7 +15,7 @@ import {
   describeIssue,
   extraColumnsCacheKey,
   extraColumnsGanttKey,
-  isRightAlignedKind,
+  columnAlignment,
   layoutColumns,
   parseExtraColumnsConfig,
   readCellTexts,
@@ -322,17 +322,17 @@ describe("readCellTexts", () => {
   });
 });
 
-describe("isRightAlignedKind", () => {
+describe("columnAlignment", () => {
   test.each([
-    ["number", true],
-    ["currency", true],
-    ["date", true],
-    ["text", false],
-    ["lookup", false],
-    ["optionset", false],
-    ["boolean", false],
+    ["number", "center"],
+    ["currency", "center"],
+    ["date", "right"],
+    ["text", "left"],
+    ["lookup", "left"],
+    ["optionset", "left"],
+    ["boolean", "left"],
   ] as const)("%s -> %s", (kind, expected) => {
-    expect(isRightAlignedKind(kind)).toBe(expected);
+    expect(columnAlignment(kind)).toBe(expected);
   });
 });
 
