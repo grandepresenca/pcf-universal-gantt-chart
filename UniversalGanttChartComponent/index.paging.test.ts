@@ -20,7 +20,7 @@ const settle = async () => {
   for (let i = 0; i < 1000; i++) await Promise.resolve();
 };
 
-function setUp(total: number, firstPage: number, options: { undatedFirst?: boolean; isSubgrid?: string; offsetHeight?: number } = {}) {
+function setUp(total: number, firstPage: number, options: { undatedFirst?: boolean; isSubgrid?: string; initialPosition?: string | null; offsetHeight?: number } = {}) {
   const ids = Array.from({ length: total }, (_, i) => `t${i}`);
   const records = Object.fromEntries(
     ids.map((id, i) => {
@@ -46,7 +46,7 @@ function setUp(total: number, firstPage: number, options: { undatedFirst?: boole
       loadExactPage: (page: number) => calls.push(`page ${page}`),
     },
   };
-  const raw: Record<string, unknown> = { viewMode: "Day", isSubgrid: options.isSubgrid ?? "yes", timeStep: 1, taskTypeMapping: "{}" };
+  const raw: Record<string, unknown> = { viewMode: "Day", isSubgrid: options.isSubgrid ?? "yes", initialPosition: options.initialPosition ?? null, timeStep: 1, taskTypeMapping: "{}" };
   const context = {
     parameters: new Proxy({ entityDataSet } as Record<string, unknown>, {
       get: (target, key: string) => target[key] ?? { raw: raw[key] ?? null },
@@ -272,5 +272,14 @@ test.each([[0, undefined], [123, undefined], [200, 100], [800, 700]])(
     const { update } = setUp(5, 5, { isSubgrid: "no", offsetHeight });
     await update();
     expect((render.mock.calls[0][0] as { props: UniversalGanttProps }).props.ganttHeight).toBe(expected);
+  }
+);
+
+test.each([[null, "today"], ["today", "today"], ["start", "start"]])(
+  "Initial Position %s opens the timeline at %s",
+  async (initialPosition, expected) => {
+    const { update } = setUp(5, 5, { initialPosition });
+    await update();
+    expect((render.mock.calls[0][0] as { props: UniversalGanttProps }).props.initialPosition).toBe(expected);
   }
 );

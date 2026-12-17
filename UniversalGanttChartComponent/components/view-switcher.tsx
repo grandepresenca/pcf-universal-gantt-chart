@@ -37,11 +37,13 @@ export function PrintButton({
 export const ViewSwitcher: React.FunctionComponent<{
   context: ComponentFramework.Context<IInputs>;
   onViewChange: (viewMode: ViewMode) => void;
+  /** Scrolls the timeline to today. */
+  onToday: () => void;
   /** Opens the print report (read-only; "Save as PDF" in the dialog). */
   onPrint: () => void;
   /** More records are on their way. */
   loading: boolean;
-}> = ({ context, onViewChange, onPrint, loading }) => {
+}> = ({ context, onViewChange, onToday, onPrint, loading }) => {
   return (
     <div className="Gantt-Header">
       {VIEW_BUTTONS.map(([mode, label], i) => (
@@ -52,6 +54,10 @@ export const ViewSwitcher: React.FunctionComponent<{
           </button>
         </React.Fragment>
       ))}
+      <div className="Gantt-Header_Separator">|</div>
+      <button className="Gantt-Button Gantt-Button_Header" onClick={onToday}>
+        {context.resources.getString("Today")}
+      </button>
       <PrintButton label={context.resources.getString("Print_Report")} onPrint={onPrint} disabled={loading} />
       <span className="Gantt-Header_Loading" role="status">
         {loading ? context.resources.getString("Loading_Records") : ""}

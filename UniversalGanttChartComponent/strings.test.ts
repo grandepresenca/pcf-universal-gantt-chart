@@ -12,6 +12,6 @@ const texts = (file: string): string[] =>
 test("all 7 language files hold the English texts", () => {
   const english = texts("UniversalGanttChartComponent.1033.resx");
   expect(files).toHaveLength(7);
-  expect(english).toHaveLength(16);
+  expect(english).toHaveLength(17);
   files.forEach((file) => expect(texts(file)).toEqual(english));
 });

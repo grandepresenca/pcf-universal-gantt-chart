@@ -47,6 +47,12 @@ module.exports = {
     "./UniversalGanttChartComponent/column-widths.ts": {
       branches: 100, functions: 100, lines: 100, statements: 100,
     },
+    "./UniversalGanttChartComponent/timeline-position.ts": {
+      branches: 100, functions: 100, lines: 100, statements: 100,
+    },
+    "./UniversalGanttChartComponent/timeline-keeper.ts": {
+      branches: 90, functions: 100, lines: 95, statements: 95,
+    },
     "./UniversalGanttChartComponent/wbs.ts": {
       branches: 100, functions: 100, lines: 100, statements: 100,
     },

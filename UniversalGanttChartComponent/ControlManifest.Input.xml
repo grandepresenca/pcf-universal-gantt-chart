@@ -56,6 +56,12 @@
       <value name="month" display-name-key="Month">Month</value>
     </property>
 
+    <!-- King Ranch fork: where the timeline opens. Absent means today. -->
+    <property name="initialPosition" display-name-key="Initial Position" description-key="Where the timeline opens: at today, or at the start of the earliest task" of-type="Enum" usage="input" required="false" default-value="today">
+      <value name="today" display-name-key="Today">today</value>
+      <value name="start" display-name-key="Project Start">start</value>
+    </property>
+
     <property name="taskTypeMapping" 
       display-name-key="Task Type Mapping" description-key="Defines task type to option value" 
       of-type="SingleLine.Text" usage="input" required="true" default-value='{"1":"task","2":"milestone","3":"project"}'

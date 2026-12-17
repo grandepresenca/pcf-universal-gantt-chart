@@ -31,6 +31,8 @@ import { isErrorDialogOptions } from "../helper";
 import { ExtraColumnDef, layoutColumns } from "../columns";
 import { SizedColumn, sizeColumns, totalWidthPx } from "../column-widths";
 import { ColumnResizeContext, ColumnResizeContextValue, useColumnWidths, useResizeGuide } from "./column-resize";
+import { InitialPosition, useTimelinePosition } from "./use-timeline-position";
+import { buildTimeline } from "../timeline-position";
 import { RowStyle } from "../row-styles";
 import { HierarchyRow, toggleCollapsed } from "../hierarchy";
 import { TaskNode, toPrintRows, visibleTasks } from "../task-mapping";
@@ -82,6 +84,8 @@ export type UniversalGanttProps = {
   rowStyles: ReadonlyMap<string, RowStyle>;
   /** Maker-facing configuration issues (extra columns, row styles); empty when fine. */
   configMessages: readonly string[];
+  /** Where the timeline opens. */
+  initialPosition: InitialPosition;
   /** Where this view's column widths are remembered; null: only while the page is open. */
   widthsKey: string | null;
   /** The control's width in px; 0 when unknown. */
@@ -120,6 +124,22 @@ function useListColumns({
   const hint = context.resources.getString("Resize_Column");
   const resizeValue = React.useMemo(() => ({ resize, showGuide, hint }), [resize, showGuide, hint]);
   return { listValue, resizeValue, guideRef };
+}
+
+/** A column's width in px on each time scale. */
+function columnWidthFor(props: UniversalGanttProps, view: ViewMode): number {
+  switch (view) {
+    case ViewMode.Month:
+      return props.columnWidthMonth;
+    case ViewMode.Week:
+      return props.columnWidthWeek;
+    case ViewMode.Day:
+      return props.columnWidthDay;
+    case ViewMode.HalfDay:
+      return props.columnWidthHalf;
+    default:
+      return props.columnWidthQuarter;
+  }
 }
 
 /** The initial state: nothing collapsed, everything expanded. */
@@ -296,9 +316,10 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
     extraCellTexts,
     widthsKey,
     controlWidth,
+    initialPosition,
     ...ganttProps
   } = props;
-  const [view, setView] = React.useState(props.viewMode);
+  const [view, setView] = React.useState(props.viewMode ?? ViewMode.Day);
   const { context } = props;
   // Events
   const handleDateChange = async (task: Task) => {
@@ -392,6 +413,17 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
   });
   const { tasks, hierarchyValue } = useTree(rows);
   const ganttHeight = useChartHeight(props, tasks);
+  const columnWidth = columnWidthFor(props, view);
+  const timeline = React.useMemo(
+    () => buildTimeline(tasks, view, columnWidth, !!props.rtl),
+    [tasks, view, columnWidth, props.rtl]
+  );
+  const [wrapperRef, goToToday] = useTimelinePosition({
+    timeline,
+    initial: initialPosition,
+    viewKey: widthsKey,
+    remountKey: extraColumnsKey,
+  });
   const handlePrint = usePrintReport(props, getReportTitle, formatDateShort);
 
   const options: StylingOption & EventOption = {
@@ -403,40 +435,25 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
     // <Gantt> measures the list again only when this changes, so it gets the
     // total, not a cell's width. "" hides the list.
     listCellWidth: props.listCellWidth && `${totalWidthPx(listValue.columns)}px`,
+    columnWidth,
     TaskListHeader: TaskListHeader,
     TooltipContent: TooltipContent,
     TaskListTable: TaskListTable,
   };
-
-  switch (view) {
-    case ViewMode.Month:
-      options.columnWidth = props.columnWidthMonth;
-      break;
-    case ViewMode.Week:
-      options.columnWidth = props.columnWidthWeek;
-      break;
-    case ViewMode.Day:
-      options.columnWidth = props.columnWidthDay;
-      break;
-    case ViewMode.HalfDay:
-      options.columnWidth = props.columnWidthHalf;
-      break;
-    default:
-      options.columnWidth = props.columnWidthQuarter;
-  }
 
   if (props.isProgressing) {
     options.onProgressChange = handleProgressChange;
   }
 
   return (
-    <div className="Gantt-Wrapper" onKeyDownCapture={letTabThrough}>
+    <div ref={wrapperRef} className="Gantt-Wrapper" onKeyDownCapture={letTabThrough}>
       <ViewSwitcher
         context={context}
         onViewChange={(viewMode) => {
           props.onViewChange(viewMode);
           setView(viewMode);
         }}
+        onToday={goToToday}
         onPrint={handlePrint}
         loading={loadStatus === "loading"}
       />

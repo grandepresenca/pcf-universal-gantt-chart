@@ -11,14 +11,14 @@ const context = {
 
 describe("ViewSwitcher — print button", () => {
   test("renders after the view buttons, with its localized label", () => {
-    const html = renderToStaticMarkup(<ViewSwitcher context={context} onViewChange={() => undefined} onPrint={() => undefined} loading={false} />);
+    const html = renderToStaticMarkup(<ViewSwitcher context={context} onViewChange={() => undefined} onToday={() => undefined} onPrint={() => undefined} loading={false} />);
     expect(html.indexOf("[Month_Name]")).toBeLessThan(html.indexOf("[Print_Report]"));
     expect(html).toContain('<button class="Gantt-Button Gantt-Button_Header">[Print_Report]</button>');
   });
 
   test("ViewSwitcher hands its onPrint to the PrintButton, the last button in the toolbar", () => {
     const onPrint = jest.fn();
-    const root = ViewSwitcher({ context, onViewChange: jest.fn(), onPrint, loading: true }) as React.ReactElement<{ children: React.ReactNode }>;
+    const root = ViewSwitcher({ context, onViewChange: jest.fn(), onToday: jest.fn(), onPrint, loading: true }) as React.ReactElement<{ children: React.ReactNode }>;
     const children = React.Children.toArray(root.props.children);
     const last = children[children.length - 2] as React.ReactElement<{ onPrint: () => void; label: string }>;
     expect(last.type).toBe(PrintButton);
@@ -39,7 +39,7 @@ describe("ViewSwitcher — print button", () => {
 describe("ViewSwitcher — while records load", () => {
   const html = (loading: boolean) =>
     renderToStaticMarkup(
-      <ViewSwitcher context={context} onViewChange={() => undefined} onPrint={() => undefined} loading={loading} />
+      <ViewSwitcher context={context} onViewChange={() => undefined} onToday={() => undefined} onPrint={() => undefined} loading={loading} />
     );
 
   test("says so and disables printing only", () => {
@@ -55,9 +55,9 @@ describe("ViewSwitcher — while records load", () => {
 });
 
 describe("ViewSwitcher — view buttons", () => {
-  test("each button sends its view mode, left to right", () => {
-    const seen: ViewMode[] = [];
-    const root = ViewSwitcher({ context, onViewChange: (m) => seen.push(m), onPrint: jest.fn(), loading: false }) as React.ReactElement;
+  test("each button sends its view mode, left to right, then comes Today", () => {
+    const seen: (ViewMode | "today")[] = [];
+    const root = ViewSwitcher({ context, onViewChange: (m) => seen.push(m), onToday: () => seen.push("today"), onPrint: jest.fn(), loading: false }) as React.ReactElement;
     const click = (node: React.ReactNode): void =>
       React.Children.forEach(node, (c) => {
         if (React.isValidElement(c)) {
@@ -69,6 +69,6 @@ describe("ViewSwitcher — view buttons", () => {
         }
       });
     click(root);
-    expect(seen).toEqual([ViewMode.QuarterDay, ViewMode.HalfDay, ViewMode.Day, ViewMode.Week, ViewMode.Month]);
+    expect(seen).toEqual([ViewMode.QuarterDay, ViewMode.HalfDay, ViewMode.Day, ViewMode.Week, ViewMode.Month, "today"]);
   });
 });

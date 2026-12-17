@@ -386,6 +386,7 @@ export class UniversalGanttChartComponent
         rowStyles: this.getRowStyles(this._dataSet, styleRules),
         configMessages: extra.messages.concat(styleRules.messages),
         extraColumnsKey: extra.ganttKey,
+        initialPosition: context.parameters.initialPosition.raw === "start" ? "start" : "today",
         widthsKey: this.getWidthsKey(this._dataSet),
         controlWidth: this._container.offsetWidth,
       });
