@@ -29,6 +29,8 @@ import {
 } from "./hierarchy-context";
 import { isErrorDialogOptions } from "../helper";
 import { ExtraColumnDef, layoutColumns } from "../columns";
+import { SizedColumn, sizeColumns, totalWidthPx } from "../column-widths";
+import { ColumnResizeContext, ColumnResizeContextValue, useColumnWidths, useResizeGuide } from "./column-resize";
 import { RowStyle } from "../row-styles";
 import { HierarchyRow, toggleCollapsed } from "../hierarchy";
 import { TaskNode, toPrintRows, visibleTasks } from "../task-mapping";
@@ -80,20 +82,44 @@ export type UniversalGanttProps = {
   rowStyles: ReadonlyMap<string, RowStyle>;
   /** Maker-facing configuration issues (extra columns, row styles); empty when fine. */
   configMessages: readonly string[];
+  /** Where this view's column widths are remembered; null: only while the page is open. */
+  widthsKey: string | null;
+  /** The control's width in px; 0 when unknown. */
+  controlWidth: number;
   /** Remounts <Gantt> when the extra column set changes (list width). */
   extraColumnsKey: string;
 } & EventOption &
   DisplayOption;
 
-/** Builds the ExtraColumnsContext value; recomputed only when an input changes. */
-function useExtraColumnsValue(
-  columns: readonly ExtraColumnDef[],
-  cellTexts: ReadonlyMap<string, readonly string[]>
-): ExtraColumnsContextValue {
-  return React.useMemo<ExtraColumnsContextValue>(
-    () => ({ layout: layoutColumns(columns), cellTexts }),
-    [columns, cellTexts]
+/**
+ * The list's columns as wide as configured or as the user made them, with the
+ * context values for the rows and for the header's resize handles.
+ */
+function useListColumns({
+  extraColumns,
+  extraCellTexts,
+  listCellWidth,
+  widthsKey,
+  controlWidth,
+  context,
+}: Pick<
+  UniversalGanttProps,
+  "extraColumns" | "extraCellTexts" | "listCellWidth" | "widthsKey" | "controlWidth" | "context"
+>): {
+  listValue: ExtraColumnsContextValue;
+  resizeValue: ColumnResizeContextValue;
+  guideRef: React.RefObject<HTMLDivElement>;
+} {
+  const [widths, resize] = useColumnWidths(widthsKey);
+  const [guideRef, showGuide] = useResizeGuide();
+  const columns = React.useMemo<readonly SizedColumn[]>(
+    () => sizeColumns(layoutColumns(extraColumns), parseFloat(listCellWidth) || 0, widths, controlWidth),
+    [extraColumns, listCellWidth, widths, controlWidth]
   );
+  const listValue = React.useMemo(() => ({ columns, cellTexts: extraCellTexts }), [columns, extraCellTexts]);
+  const hint = context.resources.getString("Resize_Column");
+  const resizeValue = React.useMemo(() => ({ resize, showGuide, hint }), [resize, showGuide, hint]);
+  return { listValue, resizeValue, guideRef };
 }
 
 /** The initial state: nothing collapsed, everything expanded. */
@@ -247,6 +273,13 @@ function useDisplayContextValue(
   );
 }
 
+/** <Gantt> cancels every key that reaches it, so Tab never left the chart. */
+function letTabThrough(e: React.KeyboardEvent): void {
+  if (e.key === "Tab") {
+    e.stopPropagation();
+  }
+}
+
 export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
   props
 ) => {
@@ -255,12 +288,14 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
   const {
     rows,
     getReportTitle,
-    extraColumns,
-    extraCellTexts,
     rowStyles,
     configMessages,
     extraColumnsKey,
     loadStatus,
+    extraColumns,
+    extraCellTexts,
+    widthsKey,
+    controlWidth,
     ...ganttProps
   } = props;
   const [view, setView] = React.useState(props.viewMode);
@@ -347,7 +382,14 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
     formatDateShort,
     handleOpenRecord
   );
-  const extraColumnsValue = useExtraColumnsValue(extraColumns, extraCellTexts);
+  const { listValue, resizeValue, guideRef } = useListColumns({
+    extraColumns,
+    extraCellTexts,
+    widthsKey,
+    controlWidth,
+    listCellWidth: props.listCellWidth,
+    context,
+  });
   const { tasks, hierarchyValue } = useTree(rows);
   const ganttHeight = useChartHeight(props, tasks);
   const handlePrint = usePrintReport(props, getReportTitle, formatDateShort);
@@ -358,7 +400,9 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
     headerHeight: props.headerHeight,
     rowHeight: props.rowHeight,
     barCornerRadius: 0,
-    listCellWidth: props.listCellWidth,
+    // <Gantt> measures the list again only when this changes, so it gets the
+    // total, not a cell's width. "" hides the list.
+    listCellWidth: props.listCellWidth && `${totalWidthPx(listValue.columns)}px`,
     TaskListHeader: TaskListHeader,
     TooltipContent: TooltipContent,
     TaskListTable: TaskListTable,
@@ -386,7 +430,7 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
   }
 
   return (
-    <div className="Gantt-Wrapper">
+    <div className="Gantt-Wrapper" onKeyDownCapture={letTabThrough}>
       <ViewSwitcher
         context={context}
         onViewChange={(viewMode) => {
@@ -399,28 +443,31 @@ export const UniversalGantt: React.FunctionComponent<UniversalGanttProps> = (
       <ExtraColumnsNotice messages={partialNotice(props)} />
       <ExtraColumnsNotice messages={configMessages} />
       <GanttDisplayContext.Provider value={displayContext}>
-        <ExtraColumnsContext.Provider value={extraColumnsValue}>
+        <ExtraColumnsContext.Provider value={listValue}>
           <HierarchyContext.Provider value={hierarchyValue}>
             <RowStylesContext.Provider value={rowStyles}>
-              {tasks.length === 0 ? (
-                <EmptyChart loading={loadStatus === "loading"} context={context} />
-              ) : (
-                <Gantt
-                  key={extraColumnsKey}
-                  {...ganttProps}
-                  {...options}
-                  ganttHeight={ganttHeight}
-                  tasks={tasks}
-                  viewMode={view}
-                  onDoubleClick={handleOpenRecord}
-                  onDateChange={handleDateChange}
-                  onSelect={handleSelect}
-                />
-              )}
+              <ColumnResizeContext.Provider value={resizeValue}>
+                {tasks.length === 0 ? (
+                  <EmptyChart loading={loadStatus === "loading"} context={context} />
+                ) : (
+                  <Gantt
+                    key={extraColumnsKey}
+                    {...ganttProps}
+                    {...options}
+                    ganttHeight={ganttHeight}
+                    tasks={tasks}
+                    viewMode={view}
+                    onDoubleClick={handleOpenRecord}
+                    onDateChange={handleDateChange}
+                    onSelect={handleSelect}
+                  />
+                )}
+              </ColumnResizeContext.Provider>
             </RowStylesContext.Provider>
           </HierarchyContext.Provider>
         </ExtraColumnsContext.Provider>
       </GanttDisplayContext.Provider>
+      <div ref={guideRef} className="Gantt-Resize-Guide" />
     </div>
   );
 };

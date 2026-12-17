@@ -44,6 +44,9 @@ module.exports = {
     "./UniversalGanttChartComponent/paging.ts": {
       branches: 100, functions: 100, lines: 100, statements: 100,
     },
+    "./UniversalGanttChartComponent/column-widths.ts": {
+      branches: 100, functions: 100, lines: 100, statements: 100,
+    },
     "./UniversalGanttChartComponent/wbs.ts": {
       branches: 100, functions: 100, lines: 100, statements: 100,
     },

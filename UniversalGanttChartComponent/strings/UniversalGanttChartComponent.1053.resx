@@ -153,6 +153,9 @@
   <data name="Print_Blocked" xml:space="preserve">
     <value>The print dialog could not be opened. Allow pop-ups for this site, or try another browser.</value>
   </data>
+  <data name="Resize_Column" xml:space="preserve">
+    <value>Drag or use the arrow keys to resize, double-click or press Enter to reset</value>
+  </data>
   <data name="Loading_Records" xml:space="preserve">
     <value>Loading records…</value>
   </data>

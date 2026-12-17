@@ -13,6 +13,8 @@ import { HierarchyContext, HierarchyRowInfo } from "./hierarchy-context";
 import { RowStylesContext } from "./row-styles-context";
 import { TaskListHeader } from "./task-list-header";
 import { ExtraColumnDef, layoutColumns } from "../columns";
+import { sizeColumns } from "../column-widths";
+import { ColumnResizeContext } from "./column-resize";
 import { RowStyle } from "../row-styles";
 
 const task = (id: string): Task => ({
@@ -23,6 +25,22 @@ const task = (id: string): Task => ({
   progress: 0,
   type: "task",
 });
+
+/** The list's columns, 155px wide unless configured or resized. */
+const sized = (extras: ExtraColumnDef[], widths: [string, number][] = []) =>
+  sizeColumns(layoutColumns(extras), 155, new Map(widths), 0);
+
+function renderHeader(extra: ExtraColumnsContextValue): string {
+  return renderToStaticMarkup(
+    <GanttDisplayContext.Provider value={DISPLAY}>
+      <ExtraColumnsContext.Provider value={extra}>
+        <ColumnResizeContext.Provider value={{ resize: () => undefined, showGuide: () => undefined, hint: "Drag" }}>
+          <TaskListHeader headerHeight={50} rowWidth="465px" fontFamily="Segoe UI" fontSize="14px" />
+        </ColumnResizeContext.Provider>
+      </ExtraColumnsContext.Provider>
+    </GanttDisplayContext.Provider>
+  );
+}
 
 const DISPLAY: GanttDisplayContextValue = {
   recordDisplayName: "Title",
@@ -38,9 +56,9 @@ const DISPLAY: GanttDisplayContextValue = {
 
 function render(
   rows: [string, HierarchyRowInfo][],
-  options: { rowWidth?: string; collapsed?: string[]; extra?: ExtraColumnsContextValue; tasks?: string[]; styles?: [string, RowStyle][] } = {}
+  options: { collapsed?: string[]; extra?: ExtraColumnsContextValue; tasks?: string[]; styles?: [string, RowStyle][] } = {}
 ): string {
-  const extra = options.extra ?? { layout: layoutColumns([]), cellTexts: new Map() };
+  const extra = options.extra ?? { columns: sized([]), cellTexts: new Map() };
   return renderToStaticMarkup(
     <GanttDisplayContext.Provider value={DISPLAY}>
       <ExtraColumnsContext.Provider value={extra}>
@@ -50,7 +68,7 @@ function render(
           <RowStylesContext.Provider value={new Map(options.styles ?? [])}>
           <TaskListTable
             rowHeight={40}
-            rowWidth={options.rowWidth ?? "155px"}
+            rowWidth="465px"
             fontFamily="Segoe UI"
             fontSize="14px"
             locale="en"
@@ -88,11 +106,11 @@ describe("TaskListTable — indentation", () => {
     expect(rowOf(html, "grandchild")).toContain('style="width:32px;min-width:32px;flex-shrink:0"');
   });
 
-  test("capped at half the name cell (155px -> 77px), or 128px when the width is not px", () => {
-    expect(rowOf(render([["deep", { depth: 9, hasChildren: false }]]), "deep")).toContain("width:77px");
-    expect(rowOf(render([["deep", { depth: 9, hasChildren: false }]], { rowWidth: "" }), "deep")).toContain(
-      "width:128px"
-    );
+  test("capped at half the name cell, as wide as it is now", () => {
+    const deep: [string, HierarchyRowInfo][] = [["deep", { depth: 20, hasChildren: false }]];
+    expect(rowOf(render(deep), "deep")).toContain("width:77px");
+    const extra = { columns: sized([], [["#title", 300]]), cellTexts: new Map() };
+    expect(rowOf(render(deep, { extra }), "deep")).toContain("width:150px");
   });
 
   test("the spacer comes before the expander, inside the name container", () => {
@@ -135,7 +153,7 @@ describe("TaskListTable — expander and extra columns", () => {
 
   test("extra-column cells still follow End on an indented row", () => {
     const extra: ExtraColumnsContextValue = {
-      layout: layoutColumns([{ name: "klein_wbs", label: "WBS", widthPx: 80, kind: "text" }]),
+      columns: sized([{ name: "klein_wbs", label: "WBS", widthPx: 80, kind: "text" }]),
       cellTexts: new Map([["c", ["5.15.4"]]]),
     };
     const row = rowOf(render([["c", { depth: 2, hasChildren: false }]], { extra }), "c");
@@ -146,19 +164,13 @@ describe("TaskListTable — expander and extra columns", () => {
 
 describe("column order and row highlights", () => {
   const pct: ExtraColumnDef = { name: "percentcomplete", label: "% Complete", widthPx: 90, kind: "number", slot: 2 };
-  const extra: ExtraColumnsContextValue = { layout: layoutColumns([pct]), cellTexts: new Map([["c", ["42"]]]) };
+  const extra: ExtraColumnsContextValue = { columns: sized([pct]), cellTexts: new Map([["c", ["42"]]]) };
 
   test("an indexed column is in the same place in the header and in the rows", () => {
     const row = rowOf(render([["c", { depth: 0, hasChildren: false }]], { extra }), "c");
     expect(row.indexOf(">Name c<")).toBeLessThan(row.indexOf('title="42"'));
     expect(row.indexOf('title="42"')).toBeLessThan(row.indexOf("2026-01-01"));
-    const header = renderToStaticMarkup(
-      <GanttDisplayContext.Provider value={DISPLAY}>
-        <ExtraColumnsContext.Provider value={extra}>
-          <TaskListHeader headerHeight={50} rowWidth="155px" fontFamily="Segoe UI" fontSize="14px" />
-        </ExtraColumnsContext.Provider>
-      </GanttDisplayContext.Provider>
-    );
+    const header = renderHeader(extra);
     const at = ["Title<", "% Complete<", "Start<", "End<"].map((label) => header.indexOf(label));
     expect(at.every((x) => x >= 0)).toBe(true);
     expect(at.slice().sort((a, b) => a - b)).toEqual(at);
@@ -238,19 +250,28 @@ describe("sameList — when the list may skip a re-render", () => {
 test("a numeric column is centred, in its cells and its header; a text column stays left", () => {
   const column = (name: string, kind: ExtraColumnDef["kind"]): ExtraColumnDef => ({ name, label: name.toUpperCase(), widthPx: 90, kind });
   const extra: ExtraColumnsContextValue = {
-    layout: layoutColumns([column("pct", "number"), column("wbs", "text")]),
+    columns: sized([column("pct", "number"), column("wbs", "text")]),
     cellTexts: new Map([["c", ["42", "1.2"]]]),
   };
   const row = rowOf(render([["c", { depth: 0, hasChildren: false }]], { extra }), "c");
   expect(row).toContain('style="min-width:90px;max-width:90px;text-align:center" title="42">42</div>');
-  expect(row).toContain('style="min-width:90px;max-width:90px;text-align:left" title="1.2">\u00a01.2</div>');
-  const header = renderToStaticMarkup(
-    <GanttDisplayContext.Provider value={DISPLAY}>
-      <ExtraColumnsContext.Provider value={extra}>
-        <TaskListHeader headerHeight={50} rowWidth="155px" fontFamily="f" fontSize="14px" />
-      </ExtraColumnsContext.Provider>
-    </GanttDisplayContext.Provider>
-  );
-  expect(header).toContain('text-align:center" title="PCT">PCT</div>');
-  expect(header).toContain('max-width:90px" title="WBS">\u00a0WBS</div>');
+  expect(row).toContain('style="min-width:90px;max-width:90px" title="1.2">\u00a01.2</div>');
+  const header = renderHeader(extra);
+  expect(header).toContain('text-align:center" title="PCT">PCT<div');
+  expect(header).toContain('max-width:90px" title="WBS">\u00a0WBS<div');
+});
+
+test("header and rows give a resized column the same width, and every column has a handle", () => {
+  const pct: ExtraColumnDef = { name: "pct", label: "% Complete", widthPx: 90, kind: "number", slot: 1 };
+  const extra: ExtraColumnsContextValue = {
+    columns: sized([pct], [["#start", 60], ["pct", 200]]),
+    cellTexts: new Map([["c", ["42"]]]),
+  };
+  const widths = (html: string) => Array.from(html.matchAll(/min-width:(\d+px);max-width:(\d+px)/g), (m) => [m[1], m[2]]);
+  const expected = ["200px", "155px", "60px", "155px"].map((w) => [w, w]);
+  const header = renderHeader(extra);
+  expect(widths(header)).toEqual(expected);
+  expect(widths(rowOf(render([["c", { depth: 0, hasChildren: false }]], { extra }), "c"))).toEqual(expected);
+  expect(header.match(/role="separator"/g)).toHaveLength(4);
+  expect(header).toContain('aria-label="% Complete: Drag" aria-valuenow="200" aria-valuemin="40" aria-valuemax="600" tabindex="0" title="Drag"');
 });

@@ -140,18 +140,19 @@ function DateCell({
 
 function ExtraCell({
   column,
+  width,
   text,
 }: {
   column: ExtraColumnDef;
+  width: string;
   text: string;
 }): React.ReactElement {
-  const width = `${column.widthPx}px`;
   const align = columnAlignment(column.kind);
   // The non-breaking space pads the aligned edge without changing the width.
   return (
     <div
       className="Gantt-Task-List_Cell"
-      style={{ minWidth: width, maxWidth: width, textAlign: align }}
+      style={{ minWidth: width, maxWidth: width, textAlign: align === "left" ? undefined : align }}
       title={text}
     >
       {align === "left" && <>&nbsp;</>}
@@ -161,23 +162,24 @@ function ExtraCell({
   );
 }
 
-/** The row's cells in display order: Title, Start, End and the extra columns. */
-function ListCells({ task, rowWidth }: { task: Task; rowWidth: string }): React.ReactElement {
+/** The row's cells in display order, each as wide as its column. */
+function ListCells({ task }: { task: Task }): React.ReactElement {
   const { includeTime, formatDateShort } = useGanttDisplayContext();
-  const { layout, cellTexts } = useExtraColumnsContext();
+  const { columns, cellTexts } = useExtraColumnsContext();
   const texts = cellTexts.get(task.id);
   return (
     <>
-      {layout.map((item) => {
+      {columns.map(({ key, item, widthPx }) => {
+        const width = `${widthPx}px`;
         switch (item.type) {
           case "title":
-            return <NameCell key="#title" task={task} rowWidth={rowWidth} />;
+            return <NameCell key={key} task={task} rowWidth={width} />;
           case "start":
-            return <DateCell key="#start" rowWidth={rowWidth} text={formatDateShort(task.start, includeTime)} />;
+            return <DateCell key={key} rowWidth={width} text={formatDateShort(task.start, includeTime)} />;
           case "end":
-            return <DateCell key="#end" rowWidth={rowWidth} text={formatDateShort(task.end, includeTime)} />;
+            return <DateCell key={key} rowWidth={width} text={formatDateShort(task.end, includeTime)} />;
           case "extra":
-            return <ExtraCell key={item.column.name} column={item.column} text={texts?.[item.textIndex] ?? ""} />;
+            return <ExtraCell key={key} column={item.column} width={width} text={texts?.[item.textIndex] ?? ""} />;
         }
       })}
     </>
@@ -196,13 +198,11 @@ function rowCss(rowHeight: number, style: RowStyle | undefined): React.CSSProper
 function TaskListRow({
   task,
   rowHeight,
-  rowWidth,
   isSelected,
   setSelectedTask,
 }: {
   task: Task;
   rowHeight: number;
-  rowWidth: string;
   isSelected: boolean;
   setSelectedTask: (taskId: string) => void;
 }): React.ReactElement {
@@ -222,7 +222,7 @@ function TaskListRow({
           }
         ></div>
       </div>
-      <ListCells task={task} rowWidth={rowWidth} />
+      <ListCells task={task} />
     </div>
   );
 }
@@ -245,7 +245,6 @@ export function sameList(a: TaskListTableProps, b: TaskListTableProps): boolean 
 
 const TaskRows = React.memo(function TaskRows({
   rowHeight,
-  rowWidth,
   tasks,
   fontFamily,
   fontSize,
@@ -265,7 +264,6 @@ const TaskRows = React.memo(function TaskRows({
           key={`${t.id}row`}
           task={t}
           rowHeight={rowHeight}
-          rowWidth={rowWidth}
           isSelected={selectedTaskId === t.id}
           setSelectedTask={setSelectedTask}
         />

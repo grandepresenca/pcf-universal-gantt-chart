@@ -15,6 +15,7 @@ import {
   extraColumnsGanttKey,
   resolveExtraColumns,
 } from "./columns";
+import { widthsStorageKey } from "./column-widths";
 import { HierarchyRow, indexRecordIds, resolveParentRecordId } from "./hierarchy";
 import { TaskNode, buildHierarchy, cycleWarning } from "./task-mapping";
 import { reportTitle } from "./print-report";
@@ -385,6 +386,8 @@ export class UniversalGanttChartComponent
         rowStyles: this.getRowStyles(this._dataSet, styleRules),
         configMessages: extra.messages.concat(styleRules.messages),
         extraColumnsKey: extra.ganttKey,
+        widthsKey: this.getWidthsKey(this._dataSet),
+        controlWidth: this._container.offsetWidth,
       });
       this._shownIds = ids;
     } catch (e) {
@@ -756,6 +759,16 @@ export class UniversalGanttChartComponent
       hasProject ? dataset.records[id].getFormattedValue(PROJECT_COLUMN) || null : null
     );
     return reportTitle(names, dataset.getTitle());
+  }
+
+  /** The view whose column widths to remember; null where the host does not tell. */
+  private getWidthsKey(dataset: DataSet): string | null {
+    try {
+      return widthsStorageKey(dataset.getTargetEntityType(), dataset.getViewId());
+    } catch {
+      // Not every host has both: widths then last while the page is open.
+      return null;
+    }
   }
 
   private handleViewModeChange(viewMode: ViewMode) {

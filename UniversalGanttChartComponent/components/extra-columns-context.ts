@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ListColumn } from "../columns";
+import { SizedColumn } from "../column-widths";
 
 /**
  * The list's columns in display order and the extra columns' cell texts (fork customization
@@ -9,8 +9,8 @@ import { ListColumn } from "../columns";
  * data update, while the display context (read by the tooltip) is stable.
  */
 export interface ExtraColumnsContextValue {
-  /** Title, Start, End and the extra columns, in display order. */
-  readonly layout: readonly ListColumn[];
+  /** Title, Start, End and the extra columns, in display order, with their widths. */
+  readonly columns: readonly SizedColumn[];
   /** Record id -> formatted texts; a column's text is at its textIndex. */
   readonly cellTexts: ReadonlyMap<string, readonly string[]>;
 }

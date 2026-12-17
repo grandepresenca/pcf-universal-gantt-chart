@@ -79,8 +79,37 @@
   content: "\2714";
 }
 
-/* Extra columns: a long label truncates instead of widening the column. */
-.Gantt-Table_Header-Item__Extra {
+/* The column's right edge; inside the cell, which hides what sticks out. */
+.Gantt-Table_Resize-Handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+[dir="rtl"] .Gantt-Table_Resize-Handle {
+  right: auto;
+  left: 0;
+}
+
+.Gantt-Table_Resize-Handle:focus {
+  outline: none;
+}
+
+/* Keyboard focus only: after a drag the edge must not stay highlighted. */
+.Gantt-Table_Resize-Handle:hover,
+.Gantt-Table_Resize-Handle:focus-visible {
+  background-color: rgba(0, 120, 212, 0.35);
+}
+
+/* A long label truncates instead of widening the column. */
+.Gantt-Table_Header-Item__Sized {
+  position: relative;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
